@@ -6,10 +6,10 @@ assert.equal(s.today, today);
 for (const kid of s.kidOrder) {
   for (const key of E.statementMonths(s, kid)) {
     const st = E.statement(s, kid, key);
-    for (const b of ['spend', 'save']) { const r = st[b]; assert.equal(r.opening + r.deposits + r.spending + r.interest + r.moved, r.closing); }
+    for (const b of ['spend', 'save', 'give', 'gift']) { const r = st[b]; assert.equal(r.opening + r.deposits + r.spending + r.interest + r.moved + r.toGive + r.sibling + r.giftIn + r.giftOut + r.donated, r.closing); }
   }
   const last = E.statementMonths(s, kid)[0]; const st = E.statement(s, kid, last);
-  assert.equal(st.spend.closing, E.balance(s, kid, 'spend')); assert.equal(st.save.closing, E.balance(s, kid, 'save'));
+  assert.equal(st.spend.closing, E.balance(s, kid, 'spend')); assert.equal(st.save.closing, E.balance(s, kid, 'save')); assert.equal(st.give.closing, E.giveBalance(s, kid)); assert.equal(st.gift.closing, E.giftBalance(s, kid));
   assert(E.balance(s, kid, 'spend') >= 0 && E.balance(s, kid, 'save') >= 0);
   console.log(kid, 'spend', E.fmt(E.balance(s, kid, 'spend')), 'save', E.fmt(E.balance(s, kid, 'save')), 'interest', E.fmt(E.interestEarned(s, kid)), 'moves', s.moves.filter(m=>m.kid===kid).map(m=>m.status+':'+E.moveDaysLeft(s,m)).join(','));
 }
@@ -33,3 +33,149 @@ const m = E.requestMove(w, { kid: 'cora', cents: 1500 }); assert.throws(() => E.
 E.advanceDays(w, 13); assert.throws(() => E.confirmMove(w, m.id)); E.advanceDays(w, 1); E.confirmMove(w, m.id);
 assert.equal(E.balance(w, 'cora', 'spend'), 1500 + 2 * 500);
 console.log('all engine tests passed');
+
+// sources + series identity
+for (const kid of s.kidOrder) {
+  const src = E.moneySources(s, kid);
+  assert.equal(src.totalIn - src.spent - src.toSis - src.toGive, E.totalBalance(s, kid));
+  const ser = E.balanceSeries(s, kid);
+  const last = ser[ser.length - 1];
+  assert.equal(last.day, s.today);
+  assert.equal(last.spend, E.balance(s, kid, 'spend'));
+  assert.equal(last.save, E.balance(s, kid, 'save'));
+  const months = E.interestByMonth(s, kid);
+  assert.equal(months.reduce((a, m) => a + m.cents, 0), E.interestEarned(s, kid));
+}
+
+// project matches a real time skip (no new deposits)
+for (const kid of s.kidOrder) {
+  const t = structuredClone(s); t.settings.allowanceCents = 0;
+  const days = E.addMonths(t.today, 3) - t.today;
+  E.advanceDays(t, days);
+  const p = E.project(s, kid, { months: 3, contribute: false });
+  assert.equal(p.horizons[3].spend, E.balance(t, kid, 'spend'));
+  assert.equal(p.horizons[3].save, E.balance(t, kid, 'save'));
+  assert.equal(p.horizons[3].added, 0);
+  assert(Number.isInteger(p.horizons[3].total));
+}
+// contribute matches a real skip with allowance
+{
+  const t = structuredClone(s);
+  const days = E.addMonths(t.today, 6) - t.today;
+  E.advanceDays(t, days);
+  const p = E.project(s, 'cora', { months: 6, contribute: true });
+  assert.equal(p.horizons[6].spend, E.balance(t, 'cora', 'spend'));
+  assert.equal(p.horizons[6].save, E.balance(t, 'cora', 'save'));
+  assert(p.horizons[6].added > 0);
+  assert(p.horizons[12] === undefined);
+  const p12 = E.project(s, 'cora', { months: 12, contribute: true });
+  assert(p12.horizons[12].total > p.horizons[6].total);
+  const pStop = E.project(s, 'cora', { months: 12, contribute: false });
+  assert(p12.horizons[12].total > pStop.horizons[12].total);
+}
+// teaser rate drops after $500 lifetime in a projection
+{
+  const u = E.newState(E.fromYMD(2026, 1, 15));
+  E.deposit(u, { kid: 'cora', bucket: 'save', type: 'gift', cents: 900000, by: 'Sergio' });
+  const p = E.project(u, 'cora', { months: 12, contribute: false });
+  // first month 5% of $9000 = $450, still under $500; second month 5% of 9450 = $472.50 -> lifetime crosses $500, paid at teaser; later months 1%
+  assert(p.horizons[3].interest > 50000);
+  const first = p.series[1]; // first 1st
+  assert.equal(first.interest, E.roundDiv(900000 * 500, 10000));
+}
+console.log('chart/projection tests passed');
+
+// sibling send + request
+{
+  const a = E.seed(today);
+  const c0 = E.balance(a, 'cora', 'spend'), m0 = E.balance(a, 'amelia', 'spend');
+  E.siblingSend(a, { from: 'cora', to: 'amelia', cents: 400, note: 'for a snack' });
+  assert.equal(E.balance(a, 'cora', 'spend'), c0 - 400);
+  assert.equal(E.balance(a, 'amelia', 'spend'), m0 + 400);
+  const req = E.requestSibling(a, { from: 'amelia', to: 'cora', cents: 200, what: 'You owe me for ice cream' });
+  E.decideSibling(a, req.id, true);
+  assert.equal(E.balance(a, 'cora', 'spend'), c0 - 400 - 200);
+  assert.equal(E.balance(a, 'amelia', 'spend'), m0 + 400 + 200);
+  const r2 = E.requestSibling(a, { from: 'cora', to: 'amelia', cents: 100, what: 'stickers' });
+  E.decideSibling(a, r2.id, false);
+  assert.equal(E.balance(a, 'cora', 'spend'), c0 - 600);
+}
+
+// gift envelope: hidden from recipient, spend needs parent, not in interest base
+{
+  const a = E.newState(today);
+  E.deposit(a, { kid: 'cora', bucket: 'spend', type: 'chores', cents: 1000, by: 'Sergio' });
+  const env = E.addGiftEnvelope(a, { kid: 'cora', forKid: 'amelia', occasion: "Amelia's birthday", cents: 2000, by: 'Sergio' });
+  assert.equal(E.envBalance(a, env.id), 2000);
+  assert.equal(E.giftEnvelopes(a, 'cora').length, 1);
+  assert.equal(E.visibleEnvelopes(a, 'amelia').length, 0);
+  assert.equal(E.visibleEnvelopes(a, 'cora').some(e => e.forKid === 'amelia'), true);
+  assert.equal(E.totalBalance(a, 'cora'), 1000); // gift is not Spend/Save
+  assert.equal(E.owedTotal(a, 'cora'), 3000);
+  const gr = E.requestGiftSpend(a, { kid: 'cora', envId: env.id, cents: 1200, what: 'A dinosaur book' });
+  E.decideRequest(a, gr.id, true, 'Ashley');
+  assert.equal(E.envBalance(a, env.id), 800);
+  assert.throws(() => E.requestGiftSpend(a, { kid: 'cora', envId: env.id, cents: 900, what: 'Too much' }));
+}
+
+// give + match (kid money matched; parent Give funds not matched); cap; match not from kid balance
+{
+  const a = E.newState(E.fromYMD(2026, 3, 1));
+  a.settings.matchBps = 10000; a.settings.matchCapCents = 1500; // 1x, cap $15
+  E.deposit(a, { kid: 'cora', bucket: 'spend', type: 'chores', cents: 3000, by: 'Sergio' });
+  E.addToGive(a, { kid: 'cora', cents: 2000, by: 'Ashley' });
+  E.moveToGive(a, { kid: 'cora', fromBucket: 'spend', cents: 2000 });
+  let sp = E.giveSplit(a, 'cora');
+  assert.equal(sp.fromKid, 2000); assert.equal(sp.fromParent, 2000);
+  const d1 = E.requestDonate(a, { kid: 'cora', charityId: 'park', cents: 2000 }); // $10 kid first + $10 parent give? wait 2000 cents = $20, kid first $20? fromKid is $20 so all kid, match would be $20 but cap $15
+  assert.equal(d1.kidCents, 2000);
+  assert.equal(d1.parentGiveCents, 0);
+  assert.equal(d1.matchCents, 1500);
+  const spendBefore = E.balance(a, 'cora', 'spend');
+  const giveBefore = E.giveBalance(a, 'cora');
+  E.decideDonate(a, d1.id, true, 'Sergio');
+  assert.equal(E.balance(a, 'cora', 'spend'), spendBefore);
+  assert.equal(E.giveBalance(a, 'cora'), giveBefore - 2000);
+  assert.equal(d1.matchCents, 1500);
+  assert.match(E.donationCaption(d1, 'Sergio'), /You gave \$20\.00 \+ Sergio matched \$15\.00 = \$35\.00 to Example Park Helpers/);
+  // second donate uses remaining parent give, no kid money left → match 0
+  const d2 = E.requestDonate(a, { kid: 'cora', charityId: 'books', cents: 1000 });
+  assert.equal(d2.kidCents, 0); assert.equal(d2.parentGiveCents, 1000); assert.equal(d2.matchCents, 0);
+  E.decideDonate(a, d2.id, true, 'Ashley');
+  // statement identity including envelopes
+  const st = E.statement(a, 'cora', '2026-03');
+  for (const b of ['spend', 'save', 'give', 'gift']) {
+    const r = st[b];
+    assert.equal(r.opening + r.deposits + r.spending + r.interest + r.moved + r.toGive + r.sibling + r.giftIn + r.giftOut + r.donated, r.closing);
+  }
+  assert.equal(st.give.closing, E.giveBalance(a, 'cora'));
+  assert.equal(st.match, 1500);
+}
+
+// seed still balances + surprise isolation + pending demo items
+{
+  const a = E.seed(today);
+  for (const kid of a.kidOrder) {
+    for (const key of E.statementMonths(a, kid)) {
+      const st = E.statement(a, kid, key);
+      for (const b of ['spend', 'save', 'give', 'gift']) {
+        const r = st[b];
+        assert.equal(r.opening + r.deposits + r.spending + r.interest + r.moved + r.toGive + r.sibling + r.giftIn + r.giftOut + r.donated, r.closing);
+      }
+    }
+    const last = E.statementMonths(a, kid)[0];
+    const st = E.statement(a, kid, last);
+    assert.equal(st.spend.closing, E.balance(a, kid, 'spend'));
+    assert.equal(st.save.closing, E.balance(a, kid, 'save'));
+    assert.equal(st.give.closing, E.giveBalance(a, kid));
+    assert.equal(st.gift.closing, E.giftBalance(a, kid));
+  }
+  // Amelia must not see Cora's surprise gift
+  assert(E.giftEnvelopes(a, 'cora').some(e => e.forKid === 'amelia' && E.envBalance(a, e.id) === 2000));
+  assert.equal(E.visibleEnvelopes(a, 'amelia').filter(e => e.kind === 'gift').length, 0);
+  assert.equal(E.giftBalance(a, 'amelia'), 0);
+  assert(a.sibReqs.some(r => r.status === 'pending' && r.from === 'cora' && r.to === 'amelia'));
+  assert(a.donations.some(d => d.status === 'pending' && d.kid === 'amelia' && d.kidCents === 500 && d.matchCents === 500));
+  assert(a.donations.some(d => d.status === 'donated' && d.kid === 'amelia' && d.matchCents === 1000));
+  console.log('sibling/gift/give/match tests passed');
+}

@@ -1,4 +1,4 @@
-// Bank of Oink — pure ledger engine. All money is integer cents. No DOM here.
+// Piggy Bank — pure ledger engine. All money is integer cents. No DOM here.
 export const DAY_MS = 86400000;
 export const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 export const DOWS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -25,7 +25,12 @@ export const parseBps = s => { s = String(s ?? '').trim().replace(/%$/, ''); con
 export const fmtPct = bps => { const v = bps / 100; return (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')) + '%'; };
 export const roundDiv = (n, d) => Math.floor((2 * n + d) / (2 * d)); // round half up, n >= 0
 
-export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14 });
+export const defaultCharities = () => ([
+  { id: 'park', name: 'Example Park Helpers', emoji: '🌳', blurb: 'They plant flowers and keep the playground tidy.', example: true },
+  { id: 'animals', name: 'Example Animal Friends', emoji: '🐾', blurb: 'They take care of cats and dogs who need a home.', example: true },
+  { id: 'books', name: 'Example Book Nook', emoji: '📚', blurb: 'They give books to kids who need them.', example: true },
+]);
+export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, matchBps: 10000, matchCapCents: 0 });
 
 export function newState(today) {
   return {
@@ -36,7 +41,7 @@ export function newState(today) {
       amelia: { id: 'amelia', name: 'Amelia', grade: '3rd grade', emoji: '🦊', color: '#ff9f4a', pin: '2222', savePct: 60 },
     },
     kidOrder: ['cora', 'amelia'], parentCode: '0000',
-    txs: [], moves: [], requests: [], goals: [],
+    txs: [], moves: [], requests: [], goals: [], envelopes: [], sibReqs: [], donations: [], charities: defaultCharities(),
   };
 }
 const id = s => s.nextId++;
@@ -44,6 +49,11 @@ const id = s => s.nextId++;
 export function addTx(s, t) { const tx = { id: id(s), day: s.today, by: 'Bank', note: '', ...t }; s.txs.push(tx); return tx; }
 export const balance = (s, kid, bucket) => s.txs.reduce((a, t) => a + (t.kid === kid && t.bucket === bucket ? t.cents : 0), 0);
 export const totalBalance = (s, kid) => balance(s, kid, 'spend') + balance(s, kid, 'save');
+export const giftBalance = (s, kid) => s.txs.reduce((a, t) => a + (t.kid === kid && t.bucket === 'gift' ? t.cents : 0), 0);
+export const giveBalance = (s, kid) => balance(s, kid, 'give');
+export const owedTotal = (s, kid) => totalBalance(s, kid) + giveBalance(s, kid) + giftBalance(s, kid);
+export const siblingOf = (s, kid) => s.kidOrder.find(k => k !== kid);
+export const kidName = (s, kid) => (s.kids[kid] && s.kids[kid].name) || kid;
 export const interestEarned = (s, kid, bucket) => s.txs.reduce((a, t) => a + (t.kid === kid && t.cat === 'interest' && (!bucket || t.bucket === bucket) ? t.cents : 0), 0);
 export const saveRateBps = (s, kid) => (interestEarned(s, kid, 'save') < s.settings.teaserCapCents ? s.settings.saveTeaserBps : s.settings.saveAfterBps);
 export const teaserActive = (s, kid) => interestEarned(s, kid, 'save') < s.settings.teaserCapCents;
@@ -83,8 +93,14 @@ export function requestSpend(s, { kid, cents, what }) {
 export function decideRequest(s, rid, approve, by, note = '') {
   const r = s.requests.find(x => x.id === rid); if (!r || r.status !== 'pending') err('That request was already answered.');
   if (approve) {
-    if (r.cents > balance(s, r.kid, 'spend')) err('Not enough in Spend for this anymore (' + fmt(balance(s, r.kid, 'spend')) + ').');
-    addTx(s, { kid: r.kid, bucket: 'spend', cat: 'spend', type: 'request', cents: -r.cents, label: r.what, emoji: '🛍️', note: 'Approved by ' + by, by });
+    if (r.kind === 'gift') {
+      if (r.cents > envBalance(s, r.envId)) err('Not enough left in that gift envelope (' + fmt(envBalance(s, r.envId)) + ').');
+      const who = kidName(s, r.forKid);
+      addTx(s, { kid: r.kid, bucket: 'gift', envId: r.envId, cat: 'gift-out', type: 'gift-spend', cents: -r.cents, label: r.what, emoji: '🎁', note: 'Gift for ' + who + ', approved by ' + by, by, forKid: r.forKid });
+    } else {
+      if (r.cents > balance(s, r.kid, 'spend')) err('Not enough in Spend for this anymore (' + fmt(balance(s, r.kid, 'spend')) + ').');
+      addTx(s, { kid: r.kid, bucket: 'spend', cat: 'spend', type: 'request', cents: -r.cents, label: r.what, emoji: '🛍️', note: 'Approved by ' + by, by });
+    }
     r.status = 'approved';
   } else r.status = 'declined';
   r.decidedBy = by; r.decidedDay = s.today; r.note = note; return r;
@@ -168,16 +184,34 @@ export function statementMonths(s, kid) {
 export function statement(s, kid, key) {
   const start = monthStartDay(key), end = monthStartDay(nextMonthKey(key));
   const res = {};
-  for (const bucket of ['spend', 'save']) {
+  const fields = ['opening', 'deposits', 'spending', 'interest', 'moved', 'toGive', 'sibling', 'giftIn', 'giftOut', 'donated', 'closing'];
+  for (const bucket of ['spend', 'save', 'give', 'gift']) {
     const all = s.txs.filter(t => t.kid === kid && t.bucket === bucket);
     const opening = all.filter(t => t.day < start).reduce((a, t) => a + t.cents, 0);
     const inM = all.filter(t => t.day >= start && t.day < end);
-    const sum = cat => inM.filter(t => t.cat === cat).reduce((a, t) => a + t.cents, 0);
-    const r = { opening, deposits: sum('deposit'), spending: sum('spend'), interest: sum('interest'), moved: sum('transfer') };
-    r.closing = opening + r.deposits + r.spending + r.interest + r.moved; res[bucket] = r;
+    const sum = (pred) => inM.filter(pred).reduce((a, t) => a + t.cents, 0);
+    const r = {
+      opening,
+      deposits: sum(t => t.cat === 'deposit' || (t.cat === 'give-in' && t.source === 'parent')),
+      spending: sum(t => t.cat === 'spend'),
+      interest: sum(t => t.cat === 'interest'),
+      moved: sum(t => t.cat === 'transfer' && t.type === 'move'),
+      toGive: sum(t => (t.cat === 'transfer' && t.type === 'give') || (t.cat === 'give-in' && t.source === 'kid')),
+      sibling: sum(t => t.cat === 'sibling'),
+      giftIn: sum(t => t.cat === 'gift-in'),
+      giftOut: sum(t => t.cat === 'gift-out'),
+      donated: sum(t => t.cat === 'donate'),
+    };
+    r.closing = opening + r.deposits + r.spending + r.interest + r.moved + r.toGive + r.sibling + r.giftIn + r.giftOut + r.donated;
+    const raw = opening + inM.reduce((a, t) => a + t.cents, 0);
+    if (r.closing !== raw) r.closing = raw; // keep identity even if a new cat appears
+    res[bucket] = r;
   }
-  res.total = {}; for (const f of ['opening', 'deposits', 'spending', 'interest', 'moved', 'closing']) res.total[f] = res.spend[f] + res.save[f];
+  res.total = {}; for (const f of fields) res.total[f] = res.spend[f] + res.save[f] + res.give[f] + res.gift[f];
   res.txs = s.txs.filter(t => t.kid === kid && t.day >= start && t.day < end).sort((a, b) => a.day - b.day || a.id - b.id);
+  res.donations = (s.donations || []).filter(d => d.kid === kid && d.status === 'donated' && d.donatedDay >= start && d.donatedDay < end);
+  res.match = res.donations.reduce((a, d) => a + (d.matchCents || 0), 0);
+  res.given = res.donations.reduce((a, d) => a + d.cents + (d.matchCents || 0), 0);
   res.partial = key === monthKey(s.today); res.start = start; res.endDay = Math.min(end - 1, s.today);
   return res;
 }
@@ -203,12 +237,241 @@ export function seed(today) {
     90: () => { withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'store', cents: 1000, note: 'Art supplies', by: 'Ashley' }); addGoal(s, { kid: 'amelia', name: 'Art kit', cents: 3500, emoji: '🎨' }); },
     100: () => spendToSave(s, { kid: 'cora', cents: 300 }),
     104: () => withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'apple', cents: 500, note: 'Sent to Apple Cash (logged by hand)', by: 'Sergio' }),
+    70: () => { addToGive(s, { kid: 'amelia', cents: 2000, by: 'Ashley' }); addToGive(s, { kid: 'cora', cents: 1500, by: 'Sergio' }); },
+    82: () => { siblingSend(s, { from: 'amelia', to: 'cora', cents: 200, note: 'Thanks for sharing stickers' }); },
+    95: () => { addGiftEnvelope(s, { kid: 'cora', forKid: 'amelia', occasion: "Amelia's birthday", cents: 2000, by: 'Sergio' }); },
+    101: () => { moveToGive(s, { kid: 'cora', fromBucket: 'spend', cents: 500 }); },
+    108: () => { moveToGive(s, { kid: 'amelia', fromBucket: 'spend', cents: 1500 }); },
+    109: () => { const d = requestDonate(s, { kid: 'amelia', charityId: 'books', cents: 1000 }); decideDonate(s, d.id, true, 'Ashley'); },
     [N - 16]: () => { requestMove(s, { kid: 'cora', cents: 500 }); },
     [N - 9]: () => { requestMove(s, { kid: 'amelia', cents: 1000 }); },
+    [N - 5]: () => { requestDonate(s, { kid: 'amelia', charityId: 'park', cents: 500 }); },
+    [N - 3]: () => { requestSibling(s, { from: 'cora', to: 'amelia', cents: 300, what: 'Ice cream I bought you' }); },
     [N - 2]: () => { requestSpend(s, { kid: 'amelia', cents: 800, what: 'Glitter slime kit' }); },
     [N - 1]: () => { requestSpend(s, { kid: 'cora', cents: 300, what: 'Hair clips' }); },
   };
   for (let i = 0; i < N; i++) { ev[i]?.(); advanceDay(s); }
   ev[N]?.();
   return s;
+}
+
+
+// ---- Charts & projections (integer cents, no DOM) -------------------------------
+export function balanceSeries(s, kid) {
+  const txs = s.txs.filter(t => t.kid === kid).sort((a, b) => a.day - b.day || a.id - b.id);
+  if (!txs.length) return [{ day: s.today, spend: 0, save: 0, total: 0 }];
+  const start = txs[0].day;
+  const pts = [];
+  let spend = 0, save = 0, i = 0;
+  for (let d = start; d <= s.today; d++) {
+    while (i < txs.length && txs[i].day === d) {
+      if (txs[i].bucket === 'spend') spend += txs[i].cents;
+      else if (txs[i].bucket === 'save') save += txs[i].cents;
+      i++;
+    }
+    if (d === start || d === s.today || dow(d) === 0 || toYMD(d).d === 1)
+      pts.push({ day: d, spend, save, total: spend + save });
+  }
+  return pts;
+}
+
+export function moneySources(s, kid) {
+  let allowance = 0, extras = 0, interest = 0, spent = 0, fromSis = 0, toSis = 0, toGive = 0;
+  for (const t of s.txs) {
+    if (t.kid !== kid) continue;
+    if (t.cat === 'interest' && t.cents > 0) interest += t.cents;
+    else if (t.cat === 'deposit' && t.type === 'allowance' && t.cents > 0) allowance += t.cents;
+    else if (t.cat === 'deposit' && t.cents > 0) extras += t.cents;
+    else if (t.cat === 'spend' && t.cents < 0) spent += -t.cents;
+    else if (t.cat === 'sibling' && t.cents > 0) fromSis += t.cents;
+    else if (t.cat === 'sibling' && t.cents < 0) toSis += -t.cents;
+    else if (t.cat === 'transfer' && t.type === 'give' && t.cents < 0) toGive += -t.cents;
+  }
+  const parts = [
+    { id: 'allowance', label: 'Allowance', emoji: '💵', cents: allowance, color: 'var(--spend)' },
+    { id: 'extras', label: 'Gifts, IOUs & chores', emoji: '🎁', cents: extras, color: 'var(--purple)' },
+    { id: 'interest', label: 'Interest', emoji: '🌱', cents: interest, color: 'var(--save)' },
+  ];
+  if (fromSis) parts.push({ id: 'sister', label: 'From my sister', emoji: '💌', cents: fromSis, color: 'var(--pink)' });
+  return {
+    allowance, extras, interest, spent, fromSis, toSis, toGive,
+    totalIn: allowance + extras + interest + fromSis,
+    parts,
+  };
+}
+
+export function interestByMonth(s, kid) {
+  return statementMonths(s, kid).slice().reverse().map(key => {
+    const st = statement(s, kid, key);
+    const [y, m] = key.split('-').map(Number);
+    return { key, label: MONTHS[m - 1].slice(0, 3), year: y, cents: st.total.interest, spend: st.spend.interest, save: st.save.interest, partial: st.partial };
+  });
+}
+
+/** Project balances months ahead. contribute=false means interest only (no new deposits). weeklySaveCents overrides the Save share of allowance (Spend gets the rest). */
+export function project(s, kid, { months = 12, contribute = true, weeklySaveCents } = {}) {
+  const allow = s.settings.allowanceCents;
+  const cap = s.settings.teaserCapCents;
+  let wSave = weeklySaveCents;
+  if (wSave == null) wSave = allowanceSplit(s, kid).save;
+  wSave = Math.max(0, Math.min(allow, Math.round(wSave)));
+  const wSpend = contribute ? (allow - wSave) : 0;
+  if (!contribute) wSave = 0;
+  let spend = balance(s, kid, 'spend'), save = balance(s, kid, 'save'), life = interestEarned(s, kid, 'save');
+  const start = { spend, save, total: spend + save };
+  const marks = [3, 6, 12].filter(n => n <= months).map(n => addMonths(s.today, n));
+  const horizons = {};
+  const series = [{ day: s.today, month: 0, spend, save, total: spend + save, interest: 0, added: 0 }];
+  let interest = 0, added = 0;
+  const endDay = addMonths(s.today, months);
+  for (let d = s.today + 1; d <= endDay; d++) {
+    if (toYMD(d).d === 1) {
+      const sp = spendInterestFor(s, spend);
+      const rate = life < cap ? s.settings.saveTeaserBps : s.settings.saveAfterBps;
+      const sv = roundDiv(Math.max(0, save) * rate, 10000);
+      spend += sp; save += sv; life += sv; interest += sp + sv;
+    }
+    if (contribute && dow(d) === s.settings.allowanceDow && allow > 0) {
+      spend += wSpend; save += wSave; added += wSpend + wSave;
+    }
+    const snap = { day: d, spend, save, total: spend + save, interest, added };
+    for (let i = 0; i < marks.length; i++) if (d === marks[i]) horizons[[3, 6, 12].filter(n => n <= months)[i]] = snap;
+    if (toYMD(d).d === 1 || d === endDay) series.push({ ...snap, month: series.length });
+  }
+  return { start, horizons, series, weeklySave: contribute ? wSave : 0, weeklySpend: wSpend, contribute, interest, added };
+}
+
+
+// ---- Sibling payments -------------------------------------------------------
+export function siblingSend(s, { from, to, cents, note = '' }) {
+  posCents(cents);
+  if (!to || from === to) err('Pick your sister.');
+  if (cents > balance(s, from, 'spend')) err('You only have ' + fmt(balance(s, from, 'spend')) + ' in Spend.');
+  const a = kidName(s, from), b = kidName(s, to);
+  addTx(s, { kid: from, bucket: 'spend', cat: 'sibling', type: 'send', cents: -cents, label: 'Sent to ' + b, emoji: '💌', note, by: a, other: to });
+  addTx(s, { kid: to, bucket: 'spend', cat: 'sibling', type: 'receive', cents, label: 'From ' + a, emoji: '💌', note, by: a, other: from });
+}
+export function requestSibling(s, { from, to, cents, what }) {
+  posCents(cents); what = String(what || '').trim(); if (!what) err('Tell them what it is for.');
+  if (!to || from === to) err('Pick your sister.');
+  const r = { id: id(s), from, to, cents, what, day: s.today, status: 'pending' }; s.sibReqs.push(r); return r;
+}
+export function decideSibling(s, rid, accept) {
+  const r = s.sibReqs.find(x => x.id === rid); if (!r || r.status !== 'pending') err('That was already answered.');
+  if (accept) { siblingSend(s, { from: r.to, to: r.from, cents: r.cents, note: r.what }); r.status = 'accepted'; }
+  else r.status = 'declined';
+  r.decidedDay = s.today; return r;
+}
+
+// ---- Gift envelopes (hidden from the recipient) ------------------------------
+export const envBalance = (s, envId) => s.txs.filter(t => t.envId === envId).reduce((a, t) => a + t.cents, 0);
+export const giftEnvelopes = (s, kid) => (s.envelopes || []).filter(e => e.kind === 'gift' && e.kid === kid);
+/** Envelopes this viewer is allowed to see: never a surprise gift meant for them, held by their sister. */
+export function visibleEnvelopes(s, viewer) {
+  return (s.envelopes || []).filter(e => e.kid === viewer && !(e.kind === 'gift' && e.forKid === viewer));
+}
+export function addGiftEnvelope(s, { kid, forKid, occasion, cents, by }) {
+  posCents(cents);
+  if (!forKid || forKid === kid) err('Pick who the gift is for.');
+  occasion = String(occasion || '').trim() || (kidName(s, forKid) + "'s birthday");
+  const title = 'Gift for ' + kidName(s, forKid);
+  const env = { id: id(s), kid, kind: 'gift', forKid, title, occasion, emoji: '🎁', created: s.today, by };
+  s.envelopes.push(env);
+  addTx(s, { kid, bucket: 'gift', envId: env.id, cat: 'gift-in', type: 'gift-env', cents, label: title, emoji: '🎁', note: occasion, by, forKid });
+  return env;
+}
+export function requestGiftSpend(s, { kid, envId, cents, what }) {
+  const env = (s.envelopes || []).find(e => e.id === envId && e.kid === kid && e.kind === 'gift');
+  if (!env) err('That gift envelope is not here.');
+  posCents(cents); what = String(what || '').trim(); if (!what) err('Tell us what the gift is.');
+  if (cents > envBalance(s, envId)) err('This envelope only has ' + fmt(envBalance(s, envId)) + '.');
+  const r = { id: id(s), kind: 'gift', kid, envId, forKid: env.forKid, cents, what, day: s.today, status: 'pending' };
+  s.requests.push(r); return r;
+}
+
+// ---- Give envelope & charity match ------------------------------------------
+export function giveSplit(s, kid) {
+  let k = 0, p = 0;
+  for (const t of s.txs.filter(t => t.kid === kid && t.bucket === 'give').sort((a, b) => a.id - b.id)) {
+    if (t.cat === 'give-in' && t.source === 'kid') k += t.cents;
+    else if (t.cat === 'give-in' && t.source === 'parent') p += t.cents;
+    else if (t.cat === 'donate') { k -= (t.kidCents || 0); p -= (t.parentGiveCents || 0); }
+  }
+  return { fromKid: k, fromParent: p, total: k + p };
+}
+export function addToGive(s, { kid, cents, by }) {
+  posCents(cents);
+  addTx(s, { kid, bucket: 'give', cat: 'give-in', type: 'give', source: 'parent', cents, label: 'For giving', emoji: '💛', note: 'From ' + by, by });
+}
+export function moveToGive(s, { kid, fromBucket, cents }) {
+  posCents(cents);
+  if (fromBucket !== 'spend' && fromBucket !== 'save') err('Pick Spend or Save.');
+  const avail = fromBucket === 'save' ? movableSave(s, kid) : balance(s, kid, fromBucket);
+  if (cents > avail) err('You only have ' + fmt(avail) + ' in ' + (fromBucket === 'save' ? 'Save' : 'Spend') + ' to move.');
+  const fromLabel = fromBucket === 'save' ? 'Save' : 'Spend';
+  addTx(s, { kid, bucket: fromBucket, cat: 'transfer', type: 'give', cents: -cents, label: 'Moved to Give', emoji: '💛', by: kidName(s, kid) });
+  addTx(s, { kid, bucket: 'give', cat: 'give-in', type: 'give', source: 'kid', cents, label: 'Moved from ' + fromLabel, emoji: '💛', by: kidName(s, kid) });
+}
+export function matchUsedInMonth(s, kid, day) {
+  const start = monthStartDay(monthKey(day)), end = monthStartDay(nextMonthKey(monthKey(day)));
+  return (s.donations || []).filter(d => d.kid === kid && d.status === 'donated' && d.donatedDay >= start && d.donatedDay < end)
+    .reduce((a, d) => a + (d.matchCents || 0), 0);
+}
+export function matchEstimate(s, kid, kidCents, day = s.today) {
+  const raw = roundDiv(Math.max(0, kidCents) * (s.settings.matchBps || 0), 10000);
+  const cap = s.settings.matchCapCents || 0;
+  return cap > 0 ? Math.min(raw, Math.max(0, cap - matchUsedInMonth(s, kid, day))) : raw;
+}
+export function donationCaption(d, who) {
+  const bits = ['You gave ' + fmt(d.kidCents || 0)];
+  if (d.parentGiveCents) bits.push(fmt(d.parentGiveCents) + ' from your Give envelope');
+  if (d.matchCents) bits.push((who || d.donatedBy || 'a grown-up') + ' matched ' + fmt(d.matchCents));
+  return bits.join(' + ') + ' = ' + fmt((d.cents || 0) + (d.matchCents || 0)) + ' to ' + d.charityName;
+}
+export function requestDonate(s, { kid, charityId, cents }) {
+  const ch = (s.charities || []).find(c => String(c.id) === String(charityId)); if (!ch) err('Pick a place to give.');
+  posCents(cents);
+  const split = giveSplit(s, kid);
+  if (cents > split.total) err('You have ' + fmt(split.total) + ' in Give.');
+  const kidCents = Math.min(cents, split.fromKid), parentGiveCents = cents - kidCents;
+  const matchCents = matchEstimate(s, kid, kidCents);
+  const d = { id: id(s), kid, charityId: ch.id, charityName: ch.name, charityEmoji: ch.emoji, cents, kidCents, parentGiveCents, matchCents, status: 'pending', day: s.today };
+  s.donations.push(d); return d;
+}
+export function decideDonate(s, did, donate, by) {
+  const d = (s.donations || []).find(x => x.id === did); if (!d || d.status !== 'pending') err('That donation was already handled.');
+  if (!donate) { d.status = 'cancelled'; d.donatedDay = s.today; d.donatedBy = by; return d; }
+  const split = giveSplit(s, d.kid);
+  if (d.cents > split.total) err('Not enough in Give anymore (' + fmt(split.total) + ').');
+  d.kidCents = Math.min(d.cents, split.fromKid);
+  d.parentGiveCents = d.cents - d.kidCents;
+  d.matchCents = matchEstimate(s, d.kid, d.kidCents);
+  d.status = 'donated'; d.donatedDay = s.today; d.donatedBy = by;
+  addTx(s, { kid: d.kid, bucket: 'give', cat: 'donate', type: 'donate', cents: -d.cents, kidCents: d.kidCents, parentGiveCents: d.parentGiveCents, matchCents: d.matchCents, label: d.charityName, emoji: d.charityEmoji || '💛', note: donationCaption(d, by), by, charityId: d.charityId, donationId: d.id });
+  return d;
+}
+export function upsertCharity(s, { id, name, emoji, blurb }) {
+  name = String(name || '').trim(); blurb = String(blurb || '').trim();
+  if (!name) err('Give this example a name.'); if (!blurb) err('Add a short, kid-friendly description.');
+  if (!/^example\b/i.test(name)) err('For now, names should start with “Example” — real charities come later.');
+  emoji = String(emoji || '💛').trim() || '💛';
+  const flag = true;
+  if (id) {
+    const c = s.charities.find(x => String(x.id) === String(id)); if (!c) err('That card is gone.');
+    Object.assign(c, { name, emoji, blurb, example: flag }); return c;
+  }
+  const c = { id: 'c' + id(s), name, emoji, blurb, example: flag }; s.charities.push(c); return c;
+}
+export function removeCharity(s, cid) {
+  if ((s.donations || []).some(d => String(d.charityId) === String(cid) && d.status === 'pending')) err('A donation is still waiting for this one.');
+  s.charities = s.charities.filter(c => String(c.id) !== String(cid));
+}
+
+// Hydrate older saved demos
+export function migrate(s) {
+  if (!s || typeof s !== 'object') return s;
+  s.settings = { ...defaultSettings(), ...(s.settings || {}) };
+  s.charities = Array.isArray(s.charities) && s.charities.length ? s.charities : defaultCharities();
+  s.envelopes = s.envelopes || []; s.sibReqs = s.sibReqs || []; s.donations = s.donations || [];
+  s.v = 2; return s;
 }
