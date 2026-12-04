@@ -1,0 +1,214 @@
+// Bank of Oink — pure ledger engine. All money is integer cents. No DOM here.
+export const DAY_MS = 86400000;
+export const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+export const DOWS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+export const toYMD = d => { const t = new Date(d * DAY_MS); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; };
+export const fromYMD = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / DAY_MS);
+export const dow = d => (((d + 4) % 7) + 7) % 7; // 0 = Sunday
+export const monthKey = d => { const { y, m } = toYMD(d); return y + '-' + String(m).padStart(2, '0'); };
+export const monthStartDay = key => { const [y, m] = key.split('-').map(Number); return fromYMD(y, m, 1); };
+export const nextMonthKey = key => { let [y, m] = key.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return y + '-' + String(m).padStart(2, '0'); };
+export const monthLabel = key => { const [y, m] = key.split('-').map(Number); return MONTHS[m - 1] + ' ' + y; };
+export const fmtDay = d => { const { m, d: dd } = toYMD(d); return DOWS[dow(d)].slice(0, 3) + ', ' + MONTHS[m - 1].slice(0, 3) + ' ' + dd; };
+export const fmtDayShort = d => { const { m, d: dd } = toYMD(d); return MONTHS[m - 1].slice(0, 3) + ' ' + dd; };
+export const fmtDayLong = d => { const { y, m, d: dd } = toYMD(d); return DOWS[dow(d)] + ', ' + MONTHS[m - 1] + ' ' + dd + ', ' + y; };
+export const firstOfNextMonth = d => { const { y, m } = toYMD(d); return m === 12 ? fromYMD(y + 1, 1, 1) : fromYMD(y, m + 1, 1); };
+export const addMonths = (d, n) => { const { y, m, d: dd } = toYMD(d); const idx = y * 12 + (m - 1) + n; const ny = Math.floor(idx / 12), nm = (idx % 12) + 1; const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate(); return fromYMD(ny, nm, Math.min(dd, last)); };
+
+export const fmt = c => { const neg = c < 0; c = Math.abs(c); const s = '$' + Math.floor(c / 100).toLocaleString('en-US') + '.' + String(c % 100).padStart(2, '0'); return neg ? '-' + s : s; };
+export const fmtSigned = c => (c > 0 ? '+' : '') + fmt(c);
+// Parse "12", "12.5", "$12.50" -> cents (integer) without float math. Returns null if invalid.
+export const parseCents = s => { s = String(s ?? '').trim().replace(/^\$/, '').replace(/,/g, ''); const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(s); if (!m) return null; return parseInt(m[1], 10) * 100 + (m[2] ? parseInt(m[2].padEnd(2, '0'), 10) : 0); };
+// Parse percent like "5", "0.8", "12.5" -> basis points (500, 80, 1250)
+export const parseBps = s => { s = String(s ?? '').trim().replace(/%$/, ''); const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(s); if (!m) return null; return parseInt(m[1], 10) * 100 + (m[2] ? parseInt(m[2].padEnd(2, '0'), 10) : 0); };
+export const fmtPct = bps => { const v = bps / 100; return (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')) + '%'; };
+export const roundDiv = (n, d) => Math.floor((2 * n + d) / (2 * d)); // round half up, n >= 0
+
+export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14 });
+
+export function newState(today) {
+  return {
+    v: 1, today, nextId: 1, settings: defaultSettings(),
+    parents: [{ id: 'sergio', name: 'Sergio', emoji: '🧔' }, { id: 'ashley', name: 'Ashley', emoji: '👩' }],
+    kids: {
+      cora: { id: 'cora', name: 'Cora', grade: '1st grade', emoji: '🦄', color: '#ff7eb6', pin: '1111', savePct: 50 },
+      amelia: { id: 'amelia', name: 'Amelia', grade: '3rd grade', emoji: '🦊', color: '#ff9f4a', pin: '2222', savePct: 60 },
+    },
+    kidOrder: ['cora', 'amelia'], parentCode: '0000',
+    txs: [], moves: [], requests: [], goals: [],
+  };
+}
+const id = s => s.nextId++;
+
+export function addTx(s, t) { const tx = { id: id(s), day: s.today, by: 'Bank', note: '', ...t }; s.txs.push(tx); return tx; }
+export const balance = (s, kid, bucket) => s.txs.reduce((a, t) => a + (t.kid === kid && t.bucket === bucket ? t.cents : 0), 0);
+export const totalBalance = (s, kid) => balance(s, kid, 'spend') + balance(s, kid, 'save');
+export const interestEarned = (s, kid, bucket) => s.txs.reduce((a, t) => a + (t.kid === kid && t.cat === 'interest' && (!bucket || t.bucket === bucket) ? t.cents : 0), 0);
+export const saveRateBps = (s, kid) => (interestEarned(s, kid, 'save') < s.settings.teaserCapCents ? s.settings.saveTeaserBps : s.settings.saveAfterBps);
+export const teaserActive = (s, kid) => interestEarned(s, kid, 'save') < s.settings.teaserCapCents;
+export const spendInterestFor = (s, bal) => roundDiv(Math.max(0, bal) * s.settings.spendAprBps, 120000); // APR/12
+export const saveInterestFor = (s, kid, bal) => roundDiv(Math.max(0, bal) * saveRateBps(s, kid), 10000);
+export const nextInterestDay = s => firstOfNextMonth(s.today);
+
+const err = m => { throw new Error(m); };
+const posCents = c => { if (!Number.isInteger(c) || c <= 0) err('Enter an amount bigger than $0.'); };
+
+export const DEPOSIT_TYPES = {
+  iou: { label: 'IOU paid in', emoji: '📝' }, allowance: { label: 'Extra allowance', emoji: '💵' },
+  chores: { label: 'Chore money', emoji: '🧹' }, gift: { label: 'Gift', emoji: '🎁' },
+};
+export const WITHDRAW_TYPES = {
+  store: { label: 'Covered at the store', emoji: '🛒' },
+  apple: { label: 'Apple Cash payout', emoji: '⌚' },
+};
+
+export function deposit(s, { kid, bucket, type, cents, note = '', by }) {
+  posCents(cents); const t = DEPOSIT_TYPES[type] || err('Pick a deposit type.');
+  const label = type === 'iou' ? 'IOU from ' + by : t.label;
+  return addTx(s, { kid, bucket, cat: 'deposit', type, cents, label, emoji: t.emoji, note, by });
+}
+export function withdraw(s, { kid, bucket, type, cents, note = '', by }) {
+  posCents(cents); const t = WITHDRAW_TYPES[type] || err('Pick a withdrawal type.');
+  if (cents > balance(s, kid, bucket)) err('That is more than the ' + bucket + ' balance (' + fmt(balance(s, kid, bucket)) + ').');
+  return addTx(s, { kid, bucket, cat: 'spend', type, cents: -cents, label: t.label, emoji: t.emoji, note, by });
+}
+
+// ---- Spend requests -----------------------------------------------------
+export function requestSpend(s, { kid, cents, what }) {
+  posCents(cents); what = String(what || '').trim(); if (!what) err('Tell us what it is for.');
+  if (cents > balance(s, kid, 'spend')) err('You only have ' + fmt(balance(s, kid, 'spend')) + ' in Spend.');
+  const r = { id: id(s), kid, cents, what, day: s.today, status: 'pending' }; s.requests.push(r); return r;
+}
+export function decideRequest(s, rid, approve, by, note = '') {
+  const r = s.requests.find(x => x.id === rid); if (!r || r.status !== 'pending') err('That request was already answered.');
+  if (approve) {
+    if (r.cents > balance(s, r.kid, 'spend')) err('Not enough in Spend for this anymore (' + fmt(balance(s, r.kid, 'spend')) + ').');
+    addTx(s, { kid: r.kid, bucket: 'spend', cat: 'spend', type: 'request', cents: -r.cents, label: r.what, emoji: '🛍️', note: 'Approved by ' + by, by });
+    r.status = 'approved';
+  } else r.status = 'declined';
+  r.decidedBy = by; r.decidedDay = s.today; r.note = note; return r;
+}
+
+// ---- Save -> Spend (14 day cooling-off) / Spend -> Save (instant) ----------
+export const waitingMoves = (s, kid) => s.moves.filter(m => m.kid === kid && m.status === 'waiting');
+export const moveReady = (s, m) => m.status === 'waiting' && s.today >= m.readyDay;
+export const moveDaysLeft = (s, m) => Math.max(0, m.readyDay - s.today);
+export const reservedInMoves = (s, kid) => waitingMoves(s, kid).reduce((a, m) => a + m.cents, 0);
+export const movableSave = (s, kid) => balance(s, kid, 'save') - reservedInMoves(s, kid);
+export function requestMove(s, { kid, cents }) {
+  posCents(cents); if (cents > movableSave(s, kid)) err('You can ask to move up to ' + fmt(movableSave(s, kid)) + ' (some Save money is already waiting).');
+  const m = { id: id(s), kid, cents, startDay: s.today, readyDay: s.today + s.settings.coolingDays, status: 'waiting' }; s.moves.push(m); return m;
+}
+export function confirmMove(s, mid) {
+  const m = s.moves.find(x => x.id === mid); if (!m || m.status !== 'waiting') err('That move is not waiting.');
+  if (!moveReady(s, m)) err('Not yet — ' + moveDaysLeft(s, m) + ' more days.');
+  if (m.cents > balance(s, m.kid, 'save')) err('Not enough in Save.');
+  addTx(s, { kid: m.kid, bucket: 'save', cat: 'transfer', type: 'move', cents: -m.cents, label: 'Moved to Spend', emoji: '➡️', by: s.kids[m.kid].name });
+  addTx(s, { kid: m.kid, bucket: 'spend', cat: 'transfer', type: 'move', cents: m.cents, label: 'Moved from Save', emoji: '⬅️', by: s.kids[m.kid].name });
+  m.status = 'done'; m.doneDay = s.today; return m;
+}
+export function cancelMove(s, mid) { const m = s.moves.find(x => x.id === mid); if (!m || m.status !== 'waiting') err('That move is not waiting.'); m.status = 'cancelled'; m.doneDay = s.today; return m; }
+export function spendToSave(s, { kid, cents }) {
+  posCents(cents); if (cents > balance(s, kid, 'spend')) err('You only have ' + fmt(balance(s, kid, 'spend')) + ' in Spend.');
+  addTx(s, { kid, bucket: 'spend', cat: 'transfer', type: 'move', cents: -cents, label: 'Moved to Save', emoji: '➡️', by: s.kids[kid].name });
+  addTx(s, { kid, bucket: 'save', cat: 'transfer', type: 'move', cents, label: 'Moved from Spend', emoji: '⬅️', by: s.kids[kid].name });
+}
+
+// ---- Goals & allowance split ---------------------------------------------
+export function addGoal(s, { kid, name, cents, emoji }) { posCents(cents); name = String(name || '').trim(); if (!name) err('Name your goal.'); const g = { id: id(s), kid, name, cents, emoji: emoji || '⭐', created: s.today }; s.goals.push(g); return g; }
+export function removeGoal(s, gid) { s.goals = s.goals.filter(g => g.id !== gid); }
+export function setSplit(s, kid, pct) { s.kids[kid].savePct = Math.max(0, Math.min(100, Math.round(pct))); }
+export const allowanceSplit = (s, kid) => { const a = s.settings.allowanceCents; const save = roundDiv(a * s.kids[kid].savePct, 100); return { save, spend: a - save }; };
+export const nextAllowanceDay = s => { let d = s.today + 1; while (dow(d) !== s.settings.allowanceDow) d++; return d; };
+
+export function updateSettings(s, patch) {
+  const n = { ...s.settings, ...patch };
+  if (!Number.isInteger(n.allowanceCents) || n.allowanceCents < 0) err('Allowance must be $0 or more.');
+  for (const k of ['spendAprBps', 'saveTeaserBps', 'saveAfterBps', 'teaserCapCents']) if (!Number.isInteger(n[k]) || n[k] < 0) err('Check the rate / threshold numbers.');
+  s.settings = n;
+}
+
+// ---- Time travel ------------------------------------------------------------
+export function advanceDay(s) {
+  const ev = []; s.today += 1; const d = s.today;
+  if (toYMD(d).d === 1) {
+    for (const kid of s.kidOrder) {
+      const sp = spendInterestFor(s, balance(s, kid, 'spend'));
+      const rate = saveRateBps(s, kid);
+      const sv = saveInterestFor(s, kid, balance(s, kid, 'save'));
+      const teaser = teaserActive(s, kid);
+      const SP = s.settings.spendAprBps;
+      if (sp > 0) { addTx(s, { kid, bucket: 'spend', cat: 'interest', type: 'interest', cents: sp, label: 'Interest', emoji: '🌱', note: fmtPct(SP) + ' a year, paid monthly' }); ev.push({ day: d, kind: 'interest', kid, bucket: 'spend', cents: sp }); }
+      if (sv > 0) { addTx(s, { kid, bucket: 'save', cat: 'interest', type: 'interest', cents: sv, label: teaser ? 'Super interest' : 'Interest', emoji: teaser ? '⭐' : '🌱', note: fmtPct(rate) + ' this month' + (teaser ? ' (bonus rate)' : '') }); ev.push({ day: d, kind: 'interest', kid, bucket: 'save', cents: sv }); }
+      if (teaser && !teaserActive(s, kid)) ev.push({ day: d, kind: 'teaserEnded', kid });
+    }
+  }
+  if (dow(d) === s.settings.allowanceDow && s.settings.allowanceCents > 0) {
+    for (const kid of s.kidOrder) {
+      const sp = allowanceSplit(s, kid);
+      if (sp.save > 0) addTx(s, { kid, bucket: 'save', cat: 'deposit', type: 'allowance', cents: sp.save, label: 'Weekly allowance', emoji: '💵', note: 'Your Save share' });
+      if (sp.spend > 0) addTx(s, { kid, bucket: 'spend', cat: 'deposit', type: 'allowance', cents: sp.spend, label: 'Weekly allowance', emoji: '💵', note: 'Your Spend share' });
+      ev.push({ day: d, kind: 'allowance', kid, cents: s.settings.allowanceCents });
+    }
+  }
+  for (const m of s.moves) if (m.status === 'waiting' && m.readyDay === d) ev.push({ day: d, kind: 'moveReady', kid: m.kid, cents: m.cents });
+  return ev;
+}
+export function advanceDays(s, n) { let ev = []; for (let i = 0; i < n; i++) ev = ev.concat(advanceDay(s)); return ev; }
+export function advanceMonth(s) { const target = addMonths(s.today, 1); return advanceDays(s, target - s.today); }
+
+// ---- Statements ---------------------------------------------------------------
+export function statementMonths(s, kid) {
+  const days = s.txs.filter(t => t.kid === kid).map(t => t.day); if (!days.length) return [];
+  let k = monthKey(Math.min(...days)); const last = monthKey(s.today); const out = [];
+  while (true) { out.push(k); if (k === last) break; k = nextMonthKey(k); }
+  return out.reverse();
+}
+export function statement(s, kid, key) {
+  const start = monthStartDay(key), end = monthStartDay(nextMonthKey(key));
+  const res = {};
+  for (const bucket of ['spend', 'save']) {
+    const all = s.txs.filter(t => t.kid === kid && t.bucket === bucket);
+    const opening = all.filter(t => t.day < start).reduce((a, t) => a + t.cents, 0);
+    const inM = all.filter(t => t.day >= start && t.day < end);
+    const sum = cat => inM.filter(t => t.cat === cat).reduce((a, t) => a + t.cents, 0);
+    const r = { opening, deposits: sum('deposit'), spending: sum('spend'), interest: sum('interest'), moved: sum('transfer') };
+    r.closing = opening + r.deposits + r.spending + r.interest + r.moved; res[bucket] = r;
+  }
+  res.total = {}; for (const f of ['opening', 'deposits', 'spending', 'interest', 'moved', 'closing']) res.total[f] = res.spend[f] + res.save[f];
+  res.txs = s.txs.filter(t => t.kid === kid && t.day >= start && t.day < end).sort((a, b) => a.day - b.day || a.id - b.id);
+  res.partial = key === monthKey(s.today); res.start = start; res.endDay = Math.min(end - 1, s.today);
+  return res;
+}
+
+// ---- Seed demo history -----------------------------------------------------------
+export function seed(today) {
+  const N = 126; // ~18 weeks of history
+  const s = newState(today - N);
+  const A = (fn) => fn;
+  const ev = {
+    0: () => { deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 2000, note: 'Birthday money', by: 'Ashley' }); deposit(s, { kid: 'amelia', bucket: 'save', type: 'gift', cents: 6000, note: 'Birthday money', by: 'Sergio' }); deposit(s, { kid: 'amelia', bucket: 'spend', type: 'iou', cents: 1500, note: 'Lemonade stand cleanup', by: 'Sergio' });
+      addGoal(s, { kid: 'cora', name: 'Unicorn castle', cents: 20000, emoji: '🦄' }); addGoal(s, { kid: 'amelia', name: 'Switch game', cents: 25000, emoji: '🎮' }); },
+    14: () => { const r = requestSpend(s, { kid: 'amelia', cents: 800, what: 'Slime' }); s.today += 1; decideRequest(s, r.id, true, 'Ashley'); s.today -= 1; },
+    20: () => deposit(s, { kid: 'amelia', bucket: 'spend', type: 'chores', cents: 500, note: 'Raked the yard', by: 'Sergio' }),
+    28: () => { const r = requestSpend(s, { kid: 'cora', cents: 400, what: 'Sticker book' }); decideRequest(s, r.id, true, 'Sergio'); },
+    33: () => deposit(s, { kid: 'cora', bucket: 'spend', type: 'chores', cents: 300, note: 'Fed the dog all week', by: 'Ashley' }),
+    40: () => { requestMove(s, { kid: 'amelia', cents: 1500 }); },
+    55: () => { const m = s.moves.find(x => x.kid === 'amelia' && x.status === 'waiting'); confirmMove(s, m.id); },
+    58: () => deposit(s, { kid: 'amelia', bucket: 'spend', type: 'iou', cents: 1200, note: 'Pizza night IOU', by: 'Sergio' }),
+    64: () => { const r = requestSpend(s, { kid: 'amelia', cents: 1200, what: 'Chapter book' }); decideRequest(s, r.id, true, 'Sergio'); },
+    75: () => deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 1000, note: 'From Grandma', by: 'Ashley' }),
+    84: () => { const r = requestSpend(s, { kid: 'cora', cents: 350, what: 'Ice cream' }); decideRequest(s, r.id, false, 'Ashley', 'Let\'s wait until after dinner!'); },
+    90: () => { withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'store', cents: 1000, note: 'Art supplies', by: 'Ashley' }); addGoal(s, { kid: 'amelia', name: 'Art kit', cents: 3500, emoji: '🎨' }); },
+    100: () => spendToSave(s, { kid: 'cora', cents: 300 }),
+    104: () => withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'apple', cents: 500, note: 'Sent to Apple Cash (logged by hand)', by: 'Sergio' }),
+    [N - 16]: () => { requestMove(s, { kid: 'cora', cents: 500 }); },
+    [N - 9]: () => { requestMove(s, { kid: 'amelia', cents: 1000 }); },
+    [N - 2]: () => { requestSpend(s, { kid: 'amelia', cents: 800, what: 'Glitter slime kit' }); },
+    [N - 1]: () => { requestSpend(s, { kid: 'cora', cents: 300, what: 'Hair clips' }); },
+  };
+  for (let i = 0; i < N; i++) { ev[i]?.(); advanceDay(s); }
+  ev[N]?.();
+  return s;
+}
