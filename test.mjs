@@ -15,7 +15,8 @@ for (const kid of s.kidOrder) {
 }
 // interest math
 assert.equal(E.roundDiv(10000 * 1000, 120000), 83); // $100 @10% APR => 0.8333 -> $0.83
-assert.equal(E.spendInterestFor(s, 10000), 83);
+assert.equal(E.spendInterestFor(s, 10000), 17); // default Spend is 2% a year
+assert.equal(E.monthlyBpsFromYearly(E.parseBps('12')), 100); assert.equal(E.fmtPct(E.yearlyBps(100)), '12%');
 assert.equal(E.parseCents('12.5'), 1250); assert.equal(E.parseCents('$0.07'), 7); assert.equal(E.parseCents('1.234'), null); assert.equal(E.parseCents('abc'), null);
 assert.equal(E.parseBps('0.8'), 80); assert.equal(E.fmtPct(500), '5%'); assert.equal(E.fmtPct(83), '0.83%');
 // fast-forward month posts interest on the 1st exactly once

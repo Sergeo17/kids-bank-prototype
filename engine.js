@@ -22,6 +22,9 @@ export const fmtSigned = c => (c > 0 ? '+' : '') + fmt(c);
 export const parseCents = s => { s = String(s ?? '').trim().replace(/^\$/, '').replace(/,/g, ''); const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(s); if (!m) return null; return parseInt(m[1], 10) * 100 + (m[2] ? parseInt(m[2].padEnd(2, '0'), 10) : 0); };
 // Parse percent like "5", "0.8", "12.5" -> basis points (500, 80, 1250)
 export const parseBps = s => { s = String(s ?? '').trim().replace(/%$/, ''); const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(s); if (!m) return null; return parseInt(m[1], 10) * 100 + (m[2] ? parseInt(m[2].padEnd(2, '0'), 10) : 0); };
+/** Save rates are stored as a monthly rate in bps; everything people see or type is a yearly rate (monthly x 12). */
+export const yearlyBps = monthlyBps => monthlyBps * 12;
+export const monthlyBpsFromYearly = yBps => Math.round(yBps / 12);
 export const fmtPct = bps => { const v = bps / 100; return (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')) + '%'; };
 export const roundDiv = (n, d) => Math.floor((2 * n + d) / (2 * d)); // round half up, n >= 0
 
@@ -93,7 +96,7 @@ export const enrichCharity = (c) => {
   if (!cat) return c;
   return { ...cat, ...c, impacts: (c.impacts && c.impacts.length) ? c.impacts : cat.impacts, url: c.url || cat.url, cause: c.cause || cat.cause };
 };
-export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
+export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 200, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
   // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
   allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 100 });
 
@@ -304,7 +307,7 @@ export function advanceDay(s) {
       const teaser = teaserActive(s, kid);
       const SP = s.settings.spendAprBps;
       if (sp > 0) { addTx(s, { kid, bucket: 'spend', cat: 'interest', type: 'interest', cents: sp, label: 'Interest', emoji: '🌱', note: fmtPct(SP) + ' a year, paid monthly' }); ev.push({ day: d, kind: 'interest', kid, bucket: 'spend', cents: sp }); }
-      if (sv > 0) { addTx(s, { kid, bucket: 'save', cat: 'interest', type: 'interest', cents: sv, label: teaser ? 'Super interest' : 'Interest', emoji: teaser ? '⭐' : '🌱', note: fmtPct(rate) + ' this month' + (teaser ? ' (bonus rate)' : '') }); ev.push({ day: d, kind: 'interest', kid, bucket: 'save', cents: sv }); }
+      if (sv > 0) { addTx(s, { kid, bucket: 'save', cat: 'interest', type: 'interest', cents: sv, label: teaser ? 'Super interest' : 'Interest', emoji: teaser ? '⭐' : '🌱', note: fmtPct(yearlyBps(rate)) + ' a year, paid monthly' + (teaser ? ' (super interest)' : '') }); ev.push({ day: d, kind: 'interest', kid, bucket: 'save', cents: sv }); }
       if (teaser && !teaserActive(s, kid)) ev.push({ day: d, kind: 'teaserEnded', kid });
     }
   }
@@ -934,5 +937,6 @@ export function migrate(s) {
   s.charities = (s.charities || defaultCharities()).map(enrichCharity);
   s.settings.charityExampleOnly = false;
   settleLegacySpend(s);
-  s.v = 4; return s;
+  if ((s.v || 0) < 5 && s.settings.spendAprBps === 1000) s.settings.spendAprBps = 200; // v18: Spend default 10% -> 2% a year
+  s.v = 5; return s;
 }

@@ -555,3 +555,52 @@ html[data-resolved=dark] .grab-cta{color:#04222a}
 .cash-m{flex:1;min-width:0;text-align:left;background:none;padding:0}
 .cash-m b{display:block}.cash-m small{display:block;color:var(--muted)}
 .quiet-undo{text-align:center;margin:14px 0 4px}.quiet-undo .link{display:block;margin:0 auto;font-weight:700;color:var(--muted);text-decoration:underline;text-underline-offset:3px;text-align:center}.quiet-undo small{display:block;color:var(--muted);font-size:.76rem}
+
+/* ---- v18 units pass: compact Edit-sheet controls ---- */
+.fld .fld-c{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.fld select.sel-compact{width:auto;min-width:9.5ch;min-height:44px;padding:8px 12px;border-radius:12px}
+.fld .switch{min-height:44px}
+.stp-wrap{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.stp{display:inline-flex;align-items:center;background:var(--card);border:3px solid var(--line);border-radius:16px;overflow:hidden}
+.stp-b{width:48px;min-height:44px;height:44px;font-size:1.5rem;font-weight:800;line-height:1;color:var(--pink-d);background:var(--chip-bg);display:inline-flex;align-items:center;justify-content:center}
+.stp-b:disabled{opacity:.35}
+.stp-v,.stp-in{min-width:8ch;min-height:44px;padding:0 10px;text-align:center;font-weight:800;font-size:1.05rem;white-space:nowrap}
+.stp-v.unset{color:var(--muted);font-weight:700;font-size:.92rem}
+.stp-in{width:9ch;min-width:0;border:0;border-radius:0;background:var(--bg,#fff);outline:3px solid var(--purple);outline-offset:-3px;margin:0}
+.stp-presets{display:flex;gap:6px}
+.stp-presets .chip-btn{min-height:44px;min-width:48px}.chip-btn.on{background:var(--pink);color:#fff}
+.stp-clear{font-size:.82rem;min-height:32px}
+.seg-c{display:inline-flex;flex-wrap:wrap;gap:6px}
+.seg-c label{position:relative;flex:0 0 auto}
+.seg-c input{position:absolute;opacity:0;pointer-events:none}
+.seg-c span{display:flex;align-items:center;justify-content:center;min-width:48px;min-height:44px;padding:0 12px;border-radius:14px;background:var(--card);border:3px solid var(--line);font-weight:800;cursor:pointer;white-space:nowrap}
+.seg-c.days span{min-width:40px;padding:0;border-radius:50%;width:44px}
+.seg-c input:checked+span{border-color:var(--pink);background:var(--seg-on)}
+.seg-c input:focus-visible+span{outline:3px solid var(--purple)}
+.rate{width:100%;max-width:440px}
+.rate-top{display:flex;align-items:baseline;gap:6px;margin-bottom:2px}
+.rate-v{font-size:2rem;line-height:1.1;font-weight:900}
+.rate-unit{color:var(--muted);font-weight:700}
+.rate-fine{margin-left:auto;display:inline-flex;gap:6px;align-self:center}
+.rate-fine .stp-b{border-radius:12px}
+.rate-rng{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;margin:0}
+.rate-rng::-webkit-slider-runnable-track{height:10px;border-radius:99px;background:linear-gradient(90deg,var(--save) var(--fill,0%),var(--line) var(--fill,0%))}
+.rate-rng::-moz-range-track{height:10px;border-radius:99px;background:var(--line)}.rate-rng::-moz-range-progress{height:10px;border-radius:99px;background:var(--save)}
+.rate-rng::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-9px;border-radius:50%;background:#fff;border:4px solid var(--save);box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.rate-rng::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:4px solid var(--save)}
+.rate-rng:focus-visible{outline:3px solid var(--purple);border-radius:12px}
+.rate-stops{display:flex;justify-content:space-between;gap:4px}
+.rate-stops button{min-height:44px;min-width:36px;padding:0 6px;font-size:.78rem;font-weight:800;color:var(--muted);border-radius:10px}
+.rate-stops button.on{color:var(--pink-d);background:var(--chip-bg)}
+.sheet-form .fld.wide .fld-c{width:100%}
+@media (min-width:700px){
+  .sheet-form .fld:not(.wide){display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .sheet-form .fld:not(.wide)>label{flex:1;margin:0}
+  .sheet-form .fld:not(.wide) .fld-c{flex:0 0 auto;align-items:flex-end}
+  .sheet-form .fld:not(.wide) .stp-wrap{align-items:flex-end}
+}
+.rate-line{margin-top:2px}
+.fld .switch{display:inline-flex;margin:0;min-height:44px}.fld .switch .sw-l{font-weight:800}
+.fld .seg-c label{margin:0;display:block}
+.fld .stp-wrap .link{margin:0}
+.rules-form .check{justify-content:flex-start;min-height:44px}.rules-form .check input{width:22px;height:22px;flex:none;margin:0}

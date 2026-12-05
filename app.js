@@ -544,7 +544,7 @@ function kidSpend(k) {
   const gifts = S.requests.filter(r => r.kid === k.id && r.kind === 'gift' && r.status === 'pending');
   const rr = wds.map(r => wdRow(r, peek)).join('') + legacy.map(r => `<li class="req ${r.status}"><span class="tx-ic">${r.status === 'approved' ? '✅' : '↩️'}</span><div class="tx-m"><b>${esc(r.what)}</b><small>${r.status === 'approved' ? 'Paid out' : 'Not paid out'} · ${fmtDayShort(r.day)}</small></div><span class="amt">${fmt(r.cents)}</span></li>`).join('');
   const gl = gifts.map(r => `<li class="req pending"><span class="tx-ic">🎁</span><div class="tx-m"><b>${esc(r.what)}</b><small>Gift request waiting for a parent · ${fmtDayShort(r.day)}</small></div><span class="amt">${fmt(r.cents)}</span></li>`).join('');
-  return `<section class="hero spend"><small>💸 Spend</small><div class="big">${fmt(sp)}</div></section>
+  return `<section class="hero spend"><small>💸 Spend</small><div class="big">${fmt(sp)}</div><p class="quiet rate-line">Earning <b>${fmtPct(S.settings.spendAprBps)} a year</b>${sp > 0 && S.settings.spendAprBps ? ` · about ${cNice(E.spendInterestFor(S, sp))} this month` : ''}</p></section>
   ${peek ? '' : `<div class="actions"><button class="btn primary" data-act="askSpend"${sp <= 0 ? ' disabled' : ''}>🏧 Take out cash</button><button class="btn" data-act="toSave">🌱 Move to Save</button></div>${sp <= 0 ? '<p class="fine">Nothing in Spend to take out yet.</p>' : ''}`}
   <section class="card"><div class="card-h"><b>${peek ? 'Cash withdrawals' : 'My withdrawals'}</b></div><ul class="txs">${rr || `<li class="empty">${peek ? 'None yet' : 'No withdrawals yet — you can take cash out of Spend any time.'}</li>`}</ul></section>
   ${gl ? `<section class="card"><div class="card-h"><b>Gift requests</b></div><ul class="txs">${gl}</ul></section>` : ''}
@@ -558,7 +558,7 @@ function kidSave(k) {
     return ready ? `<li class="move ready"><div class="m-top"><b>${peek ? 'Ready — waiting for ' + k.name + ' to confirm ' + fmt(m.cents) + ' to Spend' : '🎉 Ready! Move ' + fmt(m.cents) + ' to Spend?'}</b><small>${peek ? 'Asked' : 'You asked'} on ${fmtDayShort(m.startDay)}. It kept earning interest while it waited.</small></div>${peek ? '' : '<div class="actions"><button class="btn primary" data-act="confirmMove" data-m="' + m.id + '">Yes, move it</button><button class="btn" data-act="cancelMove" data-m="' + m.id + '">Keep it saved</button></div>'}</li>`
       : `<li class="move"><div class="m-top"><b>⏳ ${fmt(m.cents)} on its way to Spend</b><span class="count"><b>${left}</b> ${left === 1 ? 'day' : 'days'} to go</span></div><div class="bar"><i style="width:${pct}%"></i></div><small>Ready on ${fmtDay(m.readyDay)}. It stays in Save and keeps earning until then.</small>${peek ? '' : `<button class="link" data-act="cancelMove" data-m="${m.id}">Never mind, cancel</button>`}</li>`; }).join('');
   const earned = E.interestEarned(S, k.id, 'save');
-  return `<section class="hero save" data-tour="k-savehero"><small>🌱 Save</small><div class="big">${fmt(sv)}</div>${earned ? `<p class="quiet">Interest so far ${fmt(earned)}</p>` : ''}</section>
+  return `<section class="hero save" data-tour="k-savehero"><small>🌱 Save</small><div class="big">${fmt(sv)}</div><p class="quiet rate-line">Earning <b>${yr(E.saveRateBps(S, k.id))} a year</b>${sv > 0 ? ` · about ${cNice(E.saveInterestFor(S, k.id, sv))} this month` : ''}${E.teaserActive(S, k.id) ? ' · ⭐ super interest' : ''}</p>${earned ? `<p class="quiet">Interest so far ${fmt(earned)}</p>` : ''}</section>
   <section class="card"><div class="card-h"><b>🎯 ${peek ? 'Goals' : 'My goals'}</b>${peek ? '' : '<button class="pill" data-act="newGoal">+ New goal</button>'}</div><ul class="goals">${goals || `<li class="empty">${peek ? 'No goals yet' : 'Pick something to save for!'}</li>`}</ul></section>
   ${moves.length ? `<section class="card"><div class="card-h"><b>Moving money out</b></div><ul class="moves">${mv}</ul></section>` : ''}
   ${peek ? '' : `<div class="actions"><button class="btn primary" data-act="askMove" ${E.movableSave(S, k.id) <= 0 ? 'disabled' : ''}>⏳ Ask to move to Spend</button></div>
@@ -938,7 +938,7 @@ const PARENT_STEPS = [
   { sel: '[data-tour=chores]', ptab: 'overview', title: 'Chores', text: "Set up chores with a payout and a schedule, assigned to certain kids or open for anyone to grab. Kids check them off, you approve in one tap, and the money lands in their jar. Kids who team up on an open chore earn a bonus. The family board shows what's up for grabs on a kitchen iPad.", when: () => kidList().length },
   { sel: '[data-tour=ready]', ptab: 'overview', title: 'Ready to donate', text: "When a kid gives and you say yes, the gift waits here. Tap Pay out: we open the charity's page with the amount filled in. You pay there, then tell us it's done." },
   { sel: '[data-tour=rules-allow]', ptab: 'settings', title: 'Allowance', text: "Pick the weekly amount, the day and the time, for everyone or a different amount for each kid. The bank pays by itself." },
-  { sel: '[data-tour=rules-interest]', ptab: 'settings', title: 'Interest', text: "Spend earns a yearly rate and Save earns a monthly rate. The bonus rate is a head start: it applies until a kid has earned the amount you choose, then the regular Save rate takes over. New rates only apply going forward." },
+  { sel: '[data-tour=rules-interest]', ptab: 'settings', title: 'Interest', text: "Every rate is shown as a percent a year, and the bank pays one twelfth of it each month. Save earns more than Spend. Super interest is a head start: it applies until a kid has earned the amount you choose, then the regular Save rate takes over. New rates only apply going forward." },
   { sel: '[data-tour=rules-lockup]', ptab: 'settings', title: 'Save lockup', text: "Money in Save waits before it can move to Spend, then the kid decides. You choose how many days, or turn it off. Giving from Save can skip the wait.", },
   { sel: '[data-tour=charities]', ptab: 'settings', title: 'Charities', text: "Choose which places kids can give to in Money rules, and add your own here." },
   { sel: '[data-tour=grownups]', ptab: 'settings', title: 'Invite your spouse', text: "Send an invite by email, share a link, or show a QR code. They sign in with Google and see the same family bank.", when: () => isReal() },
@@ -950,7 +950,7 @@ const KID_STEPS = [
   { sel: '[data-tour=k-total]', tab: 'home', title: 'All my money', text: "This is all of your money added up." },
   { sel: '[data-tour=k-spend]', tab: 'home', title: '💸 Spend', text: "Spend is for things you want right now, like a toy or a treat. Tap “Take out cash” to withdraw it any time, like an ATM. A parent hands you the cash." },
   { sel: '[data-tour=k-save]', tab: 'home', title: '🌱 Save', text: "Save is for later. Money in here grows all by itself!" },
-  { sel: '[data-tour=k-savehero]', tab: 'save', title: 'What is interest?', text: "Interest is money your money earns! Each month the bank adds a little extra to your Save jar. The more you save, the more it grows." },
+  { sel: '[data-tour=k-savehero]', tab: 'save', title: 'What is interest?', text: "Interest is money your money earns! Your Save jar earns a rate each year, and every month the bank adds a little extra. The more you save, the more it grows." },
   { sel: '[data-tour=k-lockup]', tab: 'save', title: 'The Save wait ⏳', text: "Taking money out of Save means waiting a few days first. That helps you think: do I really want it? Then you choose.", when: () => S.settings.lockupOn !== false && S.settings.coolingDays > 0 },
   { sel: '[data-tour=k-give]', tab: 'home', title: '💛 Give', text: "Give is for helping others. You can give to a charity you care about.", when: () => S.settings.giveOn !== false },
   { sel: '[data-tour=k-charities]', tab: 'give', title: 'Pick a place to give', text: "Tap a card to learn what they do. A parent says yes and sends your gift. Then you'll see “Your gift was delivered 💛”.", when: () => S.settings.giveOn !== false },
@@ -1178,11 +1178,14 @@ function deviceLine() {
 }
 const hourLabel = h => (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM');
 const pctStr = b => String(+(b / 100).toFixed(2));
+const cNice = c => c < 100 ? c + '¢' : fmt(c);
+const yr = monthlyBps => fmtPct(E.yearlyBps(monthlyBps));
+const saveMo = (cents, monthlyBps) => E.roundDiv(cents * monthlyBps, 10000);
+const spendMo = (cents, aprBps) => E.roundDiv(cents * aprBps, 120000);
+/** v = { teaserOn, teaser (monthly bps), after (monthly bps), spend (yearly bps) } */
 function rulesPreviewText(v) {
-  const first = v.teaserOn ? v.teaser : v.after;
-  const sv = c => fmt(E.roundDiv(10000 * c, 10000));
-  const spend = fmt(E.roundDiv(10000 * v.spend, 120000));
-  return `At these rates $100 in Save earns about ${sv(first)} a month${v.teaserOn ? ' while the bonus lasts, then ' + sv(v.after) : ''}. $100 in Spend earns about ${spend} a month.`;
+  const exact = bps => bps % 12 === 0 ? '' : '';
+  return `On $20: Save at ${yr(v.after)} a year earns about ${cNice(saveMo(2000, v.after))} this month${v.teaserOn ? `; with Super interest (${yr(v.teaser)} a year) about ${cNice(saveMo(2000, v.teaser))}` : ''}. Spend at ${fmtPct(v.spend)} a year earns about ${cNice(spendMo(2000, v.spend))}.`;
 }
 // ---------- parent settings (v18): grouped cards, one Edit sheet each ----------
 const kline = (k, html) => `<li class="kline"><span class="kchip" style="--c:${k.color}">${k.emoji} ${esc(k.name)}</span><span class="kl-t">${html}</span></li>`;
@@ -1203,11 +1206,10 @@ function rulesCards() {
   // Interest
   const iLines = kids.map(k => {
     const earned = E.interestEarned(S, k.id, 'save'), on = E.teaserActive(S, k.id), rate = E.saveRateBps(S, k.id);
-    return kline(k, `Save earns <b>${fmtPct(rate)}</b> a month${teaserOn ? (on ? ` · <span class="tag super">⭐ Super interest on</span><small>${fmt(earned)} of ${fmt(s.teaserCapCents)} earned so far</small>` : ` · <span class="tag">regular rate now</span><small>Super interest ended at ${fmt(s.teaserCapCents)} earned</small>`) : ''}`);
+    return kline(k, `Save earns <b>${yr(rate)}</b> a year${teaserOn ? (on ? ` · <span class="tag super">⭐ Super interest on</span><small>${fmt(earned)} of ${fmt(s.teaserCapCents)} earned so far</small>` : ` · <span class="tag">regular rate now</span><small>Super interest ended at ${fmt(s.teaserCapCents)} earned</small>`) : ''}`);
   }).join('');
-  const first = teaserOn ? s.saveTeaserBps : s.saveAfterBps;
-  const iEx = `$20 in Save earns about <b>${sv(2000, first)}</b> this month${teaserOn ? ` while Super interest lasts, then about ${sv(2000, s.saveAfterBps)}` : ''}. $20 in Spend earns about ${fmt(E.roundDiv(2000 * s.spendAprBps, 120000))} a month.`;
-  const interest = rcard('interest', 'var(--save)', '🌱', 'Interest', `Save <b>${fmtPct(s.saveAfterBps)}</b> a month · Spend <b>${fmtPct(s.spendAprBps)}</b> a year`, teaserOn ? `<b>Super interest:</b> a higher Save rate of ${fmtPct(s.saveTeaserBps)} a month, until a kid has earned ${fmt(s.teaserCapCents)} in Save interest. Then the regular rate.` : 'Super interest is off. Save earns the regular rate.', iLines, iEx, 'rules-interest');
+  const iEx = `$20 in Save earns about <b>${cNice(saveMo(2000, teaserOn ? s.saveTeaserBps : s.saveAfterBps))}</b> this month${teaserOn ? ` with Super interest, then about ${cNice(saveMo(2000, s.saveAfterBps))}` : ''}. $20 in Spend earns about ${cNice(spendMo(2000, s.spendAprBps))}.`;
+  const interest = rcard('interest', 'var(--save)', '🌱', 'Interest', `Save <b>${yr(s.saveAfterBps)}</b> a year · Spend <b>${fmtPct(s.spendAprBps)}</b> a year`, teaserOn ? `<b>Super interest:</b> Save earns <b>${yr(s.saveTeaserBps)}</b> a year until a kid has earned ${fmt(s.teaserCapCents)} in Save interest. Then the regular rate. Interest is paid monthly.` : 'Super interest is off. Save earns the regular rate, paid monthly.', iLines, iEx, 'rules-interest');
   // Lockup
   const lockOn = s.lockupOn !== false && s.coolingDays > 0;
   const lLines = kids.map(k => { const w = E.waitingMoves(S, k.id); return kline(k, w.length ? `<b>${fmt(w.reduce((a, m) => a + m.cents, 0))}</b> waiting · ${plural(Math.max(...w.map(m => E.moveDaysLeft(S, m))), 'day')} left` : 'Nothing waiting'); }).join('');
@@ -1221,49 +1223,101 @@ function rulesCards() {
   const chores = rcard('chores', '#1c5e66', '🧹', 'Chores', `New chores pay <b>${fmt(def)}</b>`, s.teamBonusOn !== false ? `Teamwork bonus: <b>+${tp}%</b> when kids share an open chore. The total is split evenly.` : 'Teamwork bonus is off.', '', s.teamBonusOn !== false ? `A ${fmt(def)} chore done together pays ${fmt(E.chorePayout({ settings: { teamBonusOn: true, teamBonusPct: tp } }, def, 2).total)} in all.` : '', 'rules-chores');
   return allowance + interest + lockup + giving + chores;
 }
-const fld = (label, hint, ctl) => `<div class="fld"><label><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</label>${ctl}</div>`;
+// ----- compact controls for the Edit sheets (v18). A hidden input holds each value, so forms still read with FormData. -----
+const fld = (label, hint, ctl, wide) => `<div class="fld${wide ? ' wide' : ''}"><label><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</label><div class="fld-c">${ctl}</div></div>`;
 const swf = (name, on, label) => `<label class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="knob"></span><span class="sw-l">${label}</span></label>`;
-const moneyIn = (name, val, ph) => `<div class="amt-in"><span>$</span><input name="${name}" inputmode="decimal" value="${val}" ${ph ? `placeholder="${ph}"` : ''}></div>`;
+/** Stepper: kind 'money' (value in cents) or 'num' (whole number). Tap the value to type an exact amount. */
+function stepper(name, label, val, o) {
+  const attrs = `data-kind="${o.kind || 'money'}" data-step="${o.step}" data-min="${o.min}" data-max="${o.max}"${o.zero ? ` data-zero="${esc(o.zero)}"` : ''}${o.unit ? ` data-unit="${esc(o.unit)}"` : ''}${o.optional ? ` data-optional="1" data-family="${o.family}"` : ''} data-label="${esc(label)}"`;
+  const presets = (o.presets || []).map(v => `<button type="button" class="chip-btn" data-act="stpSet" data-v="${v}">${v}</button>`).join('');
+  return `<div class="stp-wrap"><div class="stp" ${attrs} data-val="${val === null || val === undefined ? '' : val}"><button type="button" class="stp-b" data-act="stpDec" aria-label="Decrease ${esc(label)}">−</button><button type="button" class="stp-v" data-act="stpEdit" aria-label="${esc(label)}, tap to type an exact amount"></button><button type="button" class="stp-b" data-act="stpInc" aria-label="Increase ${esc(label)}">+</button><input type="hidden" name="${name}" value=""></div>${presets ? `<div class="stp-presets">${presets}</div>` : ''}${o.optional ? '<button type="button" class="link stp-clear" data-act="stpClear">Use the family amount</button>' : ''}</div>`;
+}
+const moneyStep = (name, label, cents, o) => stepper(name, label, cents, { kind: 'money', ...o });
+/** Yearly-rate slider with labeled stops, a big value, fine ±1 buttons. Value is a yearly percent (string). */
+function rateCtl(name, label, pct, o) {
+  const max = Math.max(o.max, Math.ceil(pct)), stops = o.stops;
+  return `<div class="rate" data-max="${max}" data-label="${esc(label)}"><div class="rate-top"><b class="rate-v" aria-live="polite"></b><span class="rate-unit">a year</span><span class="rate-fine"><button type="button" class="stp-b" data-act="rateStep" data-d="-1" aria-label="Lower ${esc(label)} by 1%">−</button><button type="button" class="stp-b" data-act="rateStep" data-d="1" aria-label="Raise ${esc(label)} by 1%">+</button></span></div>
+    <input type="range" class="rate-rng" min="0" max="${max}" step="1" value="${Math.round(pct)}" aria-label="${esc(label)}, percent a year" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${Math.round(pct)}">
+    <div class="rate-stops">${stops.map(v => `<button type="button" data-act="rateStop" data-v="${v}">${v}%</button>`).join('')}</div><input type="hidden" name="${name}" value="${pctStr(Math.round(pct * 100))}"></div>`;
+}
+/** A compact segmented row (radio buttons under the hood). */
+const segc = (name, opts, cur, cls) => `<div class="seg-c ${cls || ''}" role="radiogroup">${opts.map(([v, l, aria]) => `<label><input type="radio" name="${name}" value="${v}" ${String(v) === String(cur) ? 'checked' : ''}><span${aria ? ` aria-label="${esc(aria)}"` : ''}>${l}</span></label>`).join('')}</div>`;
+const rateOf = (el, sel) => el.querySelector(sel);
+function stpFmt(root, cents) { return root.dataset.kind === 'money' ? fmt(cents) : cents + ' ' + (root.dataset.unit || ''); }
+function stpPaint(root) {
+  const v = root.dataset.val, hid = root.querySelector('input[type=hidden]'), btn = root.querySelector('.stp-v');
+  const optional = root.dataset.optional === '1', unset = v === '';
+  const n = unset ? null : +v;
+  hid.value = unset ? '' : (root.dataset.kind === 'money' ? (n / 100).toFixed(2) : String(n));
+  btn.textContent = unset ? 'Family ' + fmt(+root.dataset.family) : (n === 0 && root.dataset.zero) ? root.dataset.zero : stpFmt(root, n);
+  btn.classList.toggle('unset', unset);
+  root.setAttribute('role', 'group'); btn.setAttribute('aria-valuenow', unset ? root.dataset.family : n);
+  const wrap = root.closest('.stp-wrap'), clr = wrap && wrap.querySelector('.stp-clear'); if (clr) clr.hidden = unset;
+  if (wrap) wrap.querySelectorAll('.stp-presets .chip-btn').forEach(b => b.classList.toggle('on', !unset && +b.dataset.v === n));
+  root.querySelector('[data-act=stpDec]').disabled = !unset && n <= +root.dataset.min && !optional;
+  root.querySelector('[data-act=stpInc]').disabled = !unset && n >= +root.dataset.max;
+}
+function stpSet(root, n) {
+  if (n === null) root.dataset.val = '';
+  else root.dataset.val = String(Math.max(+root.dataset.min, Math.min(+root.dataset.max, Math.round(n))));
+  stpPaint(root); const f = root.closest('form'); if (f) f.dispatchEvent(new Event('input', { bubbles: true }));
+}
+const stpRoot = el => el.closest('.stp') || el.closest('.stp-wrap').querySelector('.stp');
+function ratePaint(root, pct) {
+  const max = +root.dataset.max; pct = Math.max(0, Math.min(max, Math.round(pct * 100) / 100));
+  const hid = root.querySelector('input[type=hidden]'); hid.value = String(+pct.toFixed(2));
+  root.querySelector('.rate-v').textContent = String(+pct.toFixed(2)) + '%';
+  const r = root.querySelector('.rate-rng'); r.value = Math.round(pct); r.setAttribute('aria-valuenow', pct);
+  root.querySelectorAll('.rate-stops button').forEach(b => b.classList.toggle('on', +b.dataset.v === pct));
+  r.style.setProperty('--fill', (max ? 100 * Math.round(pct) / max : 0) + '%');
+  const f = root.closest('form'); if (f) f.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function initControls(scope) {
+  (scope || document).querySelectorAll('.stp').forEach(stpPaint);
+  (scope || document).querySelectorAll('.rate').forEach(r => { const hid = r.querySelector('input[type=hidden]'); ratePaint(r, +hid.value); });
+}
 function ruleSheet(g) {
   const s = S.settings, kids = kidList();
   let title, body;
   if (g === 'allowance') {
     title = '💵 Allowance';
-    body = fld('Weekly amount', 'The family amount. Everyone gets this unless you set their own below.', moneyIn('allow', (s.allowanceCents / 100).toFixed(2)))
-      + `<div class="row2">${fld('Day', '', `<select name="dow">${E.DOWS.map((d, i) => `<option value="${i}" ${s.allowanceDow === i ? 'selected' : ''}>${d}</option>`).join('')}</select>`)}${fld('Time', 'Pacific Time', `<select name="hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${(s.allowanceHour ?? 8) === h ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select>`)}</div>`
-      + `<h4 class="sh-sub">Different amount for one kid</h4><p class="fine left">Leave blank to use the family amount.</p>`
-      + kids.map(k => fld(`${k.emoji} ${esc(k.name)}`, '', moneyIn('ka_' + k.id, Number.isInteger((s.kidAllowance || {})[k.id]) ? (s.kidAllowance[k.id] / 100).toFixed(2) : '', (s.allowanceCents / 100).toFixed(2)))).join('')
+    body = fld('Weekly amount', 'The family amount. Everyone gets this unless you set their own below.', moneyStep('allow', 'Weekly allowance', s.allowanceCents, { step: 100, min: 0, max: 50000 }))
+      + fld('Day', 'Paid automatically.', segc('dow', E.DOWS.map((d, i) => [i, d[0], d]), s.allowanceDow, 'days'), true)
+      + fld('Time', 'Pacific Time', `<select name="hour" class="sel-compact" aria-label="Time of day">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${(s.allowanceHour ?? 8) === h ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select>`)
+      + `<h4 class="sh-sub">A different amount for one kid</h4><p class="fine left">Leave it on “Family” to use the weekly amount above.</p>`
+      + kids.map(k => fld(`${k.emoji} ${esc(k.name)}`, '', moneyStep('ka_' + k.id, esc(k.name) + "'s allowance", Number.isInteger((s.kidAllowance || {})[k.id]) ? s.kidAllowance[k.id] : null, { step: 100, min: 0, max: 50000, optional: true, family: s.allowanceCents }))).join('')
       + `<p class="fine left">${kids.map(k => esc(k.name) + ' saves ' + k.savePct + '%').join(' · ')} — each kid picks their own Spend / Save split.</p>`;
   } else if (g === 'interest') {
     title = '🌱 Interest';
     const v = { teaserOn: s.teaserOn !== false, teaser: s.saveTeaserBps, after: s.saveAfterBps, spend: s.spendAprBps };
-    body = fld('Save interest', 'Regular rate, paid on the 1st of each month.', `<div class="amt-in"><input name="after" inputmode="decimal" value="${pctStr(s.saveAfterBps)}"><span>% a month</span></div>`)
-      + fld('Spend interest', 'A yearly rate, paid monthly (÷ 12).', `<div class="amt-in"><input name="spend" inputmode="decimal" value="${pctStr(s.spendAprBps)}"><span>% a year</span></div>`)
+    body = fld('Save interest', 'The regular rate, as a yearly rate. Paid monthly.', rateCtl('after', 'Save interest', E.yearlyBps(s.saveAfterBps) / 100, { max: 60, stops: [0, 2, 5, 10, 12, 24, 60] }), true)
+      + fld('Spend interest', 'A yearly rate, paid monthly.', rateCtl('spend', 'Spend interest', s.spendAprBps / 100, { max: 30, stops: [0, 1, 2, 5, 10, 20, 30] }), true)
       + `<h4 class="sh-sub">⭐ Super interest</h4>` + fld('Super interest', 'A higher Save rate to get kids started.', swf('teaserOn', v.teaserOn, 'On'))
-      + fld('Super rate', 'Used until the limit below.', `<div class="amt-in"><input name="teaser" inputmode="decimal" value="${pctStr(s.saveTeaserBps)}"><span>% a month</span></div>`)
-      + fld('Ends after a kid earns', 'Total Save interest earned. Then the regular rate.', moneyIn('cap', (s.teaserCapCents / 100).toFixed(2)))
-      + `<p class="rule-preview" id="rules-preview">${rulesPreviewText(v)}</p>`;
+      + fld('Super rate', 'Used until a kid reaches the limit below.', rateCtl('teaser', 'Super interest rate', E.yearlyBps(s.saveTeaserBps) / 100, { max: 60, stops: [0, 12, 24, 36, 48, 60] }), true)
+      + fld('Ends after a kid earns', 'Total Save interest earned. Then the regular rate.', moneyStep('cap', 'Super interest limit', s.teaserCapCents, { step: 5000, min: 0, max: 10000000 }))
+      + `<p class="rule-preview" id="rules-preview">${rulesPreviewText(v)}</p><p class="fine left">Rates are yearly. The bank pays one twelfth each month. A rate that does not divide evenly is rounded to the nearest hundredth of a percent a month.</p>`;
   } else if (g === 'lockup') {
     title = '⏳ Savings lockup';
     body = fld('Lockup', 'Money leaving Save for Spend has to wait, then the kid decides.', swf('lockupOn', s.lockupOn !== false, 'On'))
-      + fld('How long', '0 to 90 days.', `<div class="amt-in"><input name="cool" inputmode="numeric" value="${s.coolingDays}"><span>days</span></div>`)
+      + fld('How long', '0 to 90 days.', stepper('cool', 'Lockup days', s.coolingDays, { kind: 'num', step: 1, min: 0, max: 90, unit: 'days', presets: [7, 14, 30] }))
       + fld('Giving skips the wait', 'Kids can give from Save with no wait.', swf('exempt', s.giveFromSaveExempt !== false, 'On'))
       + '<p class="fine left">Early unlock: a kid can cancel a wait at any time and the money stays in Save.</p>';
   } else if (g === 'giving') {
     title = '💛 Giving';
     const chRows = (S.charities || []).map(c => `<label class="check"><input type="checkbox" name="ch_${esc(c.id)}" ${(s.hiddenCharities || []).includes(c.id) ? '' : 'checked'}> ${c.emoji} ${esc(c.name)}</label>`).join('');
     body = fld('Give jar', 'Turn it off to hide giving from kids.', swf('giveOn', s.giveOn !== false, 'On'))
-      + fld('Match', 'What you add when a kid donates their own money.', `<select name="match">${[[0, 'Off'], [5000, '0.5×'], [10000, '1× (dollar for dollar)'], [20000, '2×']].map(([x, l]) => `<option value="${x}" ${s.matchBps === x ? 'selected' : ''}>${l}</option>`).join('')}</select>`)
-      + fld('Match limit', 'Per kid, per month. $0 means no limit.', moneyIn('mcap', ((s.matchCapCents || 0) / 100).toFixed(2)))
+      + fld('Match', 'What you add when a kid donates their own money.', segc('match', [[0, 'Off'], [5000, '50%'], [10000, '100%'], [20000, '200%']].concat([0, 5000, 10000, 20000].includes(s.matchBps) ? [] : [[s.matchBps, (s.matchBps / 100) + '%']]), s.matchBps), true)
+      + fld('Match limit', 'Per kid, per month.', moneyStep('mcap', 'Match limit per month', s.matchCapCents || 0, { step: 500, min: 0, max: 1000000, zero: 'No limit' }))
       + `<h4 class="sh-sub">Places kids can give</h4><p class="fine left">Uncheck one to hide it from kids. Add your own under “Places to give”.</p><div class="check-list">${chRows}</div>`;
   } else {
     title = '🧹 Chores';
     const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 100;
-    body = fld('Default payout', 'What a new chore pays unless you type another amount.', moneyIn('choreAmt', (def / 100).toFixed(2)))
+    body = fld('Default payout', 'What a new chore pays unless you type another amount.', moneyStep('choreAmt', 'Default chore payout', def, { step: 25, min: 25, max: 50000 }))
       + fld('Teamwork bonus', 'Extra pay when kids do an open chore together. The total is split evenly.', swf('teamOn', s.teamBonusOn !== false, 'On'))
-      + fld('Bonus size', 'A percent of the chore amount, 0 to 100.', `<div class="amt-in"><input name="teamPct" inputmode="numeric" value="${tp}"><span>%</span></div>`);
+      + fld('Bonus size', 'A percent of the chore amount.', segc('teamPct', [0, 25, 50, 75, 100].concat([0, 25, 50, 75, 100].includes(tp) ? [] : [tp]).sort((a, b) => a - b).map(v => [v, v + '%']), tp), true);
   }
   sheet(`<div class="sheet-h"><b>${title}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><form data-form="ruleGroup" class="form rules-form sheet-form"><input type="hidden" name="g" value="${g}">${body}<p class="form-err" role="alert"></p><p class="fine left">Changes start now and never rewrite anyone's history.</p><div class="actions"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="closeSheet">Cancel</button></div></form>`);
+  initControls($('#sheet-root'));
 }
 function readRules(fd) {
   const g = fd.get('g');
@@ -1273,7 +1327,7 @@ function readRules(fd) {
     for (const k of kidList()) { const raw = String(fd.get('ka_' + k.id) || '').trim(); if (raw !== '') { const c = E.parseCents(raw); if (c === null) throw new Error('Check ' + k.name + '’s allowance.'); kidAllowance[k.id] = c; } }
     return { allowanceCents: num('allow', E.parseCents, 'Weekly amount'), allowanceDow: +fd.get('dow'), allowanceHour: +fd.get('hour'), kidAllowance };
   }
-  if (g === 'interest') return { spendAprBps: num('spend', E.parseBps, 'Spend interest'), saveAfterBps: num('after', E.parseBps, 'Save interest'), saveTeaserBps: num('teaser', E.parseBps, 'Super rate'), teaserCapCents: num('cap', E.parseCents, 'Ends after'), teaserOn: fd.get('teaserOn') === 'on' };
+  if (g === 'interest') return { spendAprBps: num('spend', E.parseBps, 'Spend interest'), saveAfterBps: E.monthlyBpsFromYearly(num('after', E.parseBps, 'Save interest')), saveTeaserBps: E.monthlyBpsFromYearly(num('teaser', E.parseBps, 'Super rate')), teaserCapCents: num('cap', E.parseCents, 'Ends after'), teaserOn: fd.get('teaserOn') === 'on' };
   if (g === 'lockup') {
     const cool = parseInt(String(fd.get('cool') || ''), 10);
     if (!Number.isInteger(cool) || cool < 0 || cool > 90) throw new Error('Lockup days: a number from 0 to 90.');
@@ -1293,6 +1347,13 @@ function readRules(fd) {
   }
   throw new Error('Pick something to edit.');
 }
+function updateRulesPreview(rf) {
+  try {
+    const fd = new FormData(rf), pv = document.getElementById('rules-preview'); if (!pv) return;
+    const sp = E.parseBps(String(fd.get('spend') || '')), af = E.parseBps(String(fd.get('after') || '')), te = E.parseBps(String(fd.get('teaser') || ''));
+    if (sp !== null && af !== null && te !== null) pv.textContent = rulesPreviewText({ teaserOn: fd.get('teaserOn') === 'on', teaser: E.monthlyBpsFromYearly(te), after: E.monthlyBpsFromYearly(af), spend: sp });
+  } catch (x) {}
+}
 function pSettings() {
   const s = S.settings;
   const devices = canPairQr() ? `<section class="card" data-tour="devices"><div class="card-h"><b>Kid devices</b></div>
@@ -1309,7 +1370,7 @@ function pSettings() {
   <div class="set-stack">${devices}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>
   <h2 class="h2">Look &amp; help</h2>
   <div class="set-stack">${themeBlockCard()}${tourCard()}
-  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Spend: ${fmtPct(s.spendAprBps)} a year ÷ 12 = <b>${(s.spendAprBps / 1200).toFixed(3).replace(/0+$/, '')}% a month</b>.</li><li>Save: ${fmtPct(s.saveTeaserBps)} a month until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then ${fmtPct(s.saveAfterBps)} a month. The month that crosses the line is still paid at the bonus rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li><li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li><li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>
+  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Every rate is a percent <b>a year</b>. The bank pays one twelfth of it each month.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: <b>${yr(s.saveTeaserBps)} a year</b> (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li><li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li><li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>
   <p class="legal-links in-set"><a href="privacy.html">Privacy</a><span aria-hidden="true">·</span><a href="terms.html">Terms</a><span aria-hidden="true">·</span><span>Centsible Kids v${APP_VERSION}</span></p></div>`;
 }
 
@@ -1327,7 +1388,7 @@ function summarize(ev) {
   for (const d of pd) { out.push(`<li>🌱 <b>Interest posted ${fmtDayShort(d)}</b><ul>${S.kidOrder.map(k => { const sp = ints.find(e => e.day === d && e.kid === k && e.bucket === 'spend'), sv = ints.find(e => e.day === d && e.kid === k && e.bucket === 'save'); return `<li>${SUMMARY_NAME(k)}: Spend +${fmt(sp ? sp.cents : 0)}, Save +${fmt(sv ? sv.cents : 0)}</li>`; }).join('')}</ul></li>`); }
   if (pd.length) out.push('<li>📄 A new monthly statement is ready in each kid\'s app.</li>');
   for (const e of ev.filter(e => e.kind === 'moveReady')) out.push(`<li>🎉 ${SUMMARY_NAME(e.kid)}'s ${fmt(e.cents)} Save withdrawal finished its ${S.settings.coolingDays}-day wait. ${SUMMARY_NAME(e.kid)} can confirm or cancel now.</li>`);
-  for (const e of ev.filter(e => e.kind === 'teaserEnded')) out.push(`<li>${SUMMARY_NAME(e.kid)}'s Save interest reached ${fmt(S.settings.teaserCapCents)} — Save now earns ${fmtPct(S.settings.saveAfterBps)} a month.</li>`);
+  for (const e of ev.filter(e => e.kind === 'teaserEnded')) out.push(`<li>${SUMMARY_NAME(e.kid)}'s Save interest reached ${fmt(S.settings.teaserCapCents)} — Save now earns ${yr(S.settings.saveAfterBps)} a year.</li>`);
   return out.join('');
 }
 function deviceMenu() {
@@ -1664,6 +1725,22 @@ const A = {
   async split(el) { if (ui.busy) return true; const k = S.kids[ui.kid], pct = Math.max(0, Math.min(100, k.savePct + +el.dataset.d)); if (isReal()) { k.savePct = pct; render(); } await act('setSplit', { pct }); },
   askSpend() { const k = ui.kid, sp = bal(k, 'spend'); if (sp <= 0) { toast('Nothing in Spend to take out yet'); return true; } sheet(`<div class="sheet-h"><b>🏧 Take out cash</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><div class="wd-bal"><small>Available in Spend</small><b>${fmt(sp)}</b></div><form data-form="spendReq" class="form"><label>How much?</label>${amtField('amt', sp)}<label>What for? <small>(optional)</small></label><input name="what" maxlength="40" placeholder="Slime, a book, ice cream…"><p class="form-err" role="alert"></p><p class="fine">The money comes out of Spend right away. A parent hands you the cash. Save and your lockups are not touched.</p><button class="btn primary wide" type="submit">Withdraw</button></form>`); return true; },
   ruleEdit(el) { ruleSheet(el.dataset.g); return true; },
+  stpInc(el) { const r = stpRoot(el); const v = r.dataset.val; stpSet(r, v === '' ? +r.dataset.family + +r.dataset.step : +v + +r.dataset.step); return true; },
+  stpDec(el) { const r = stpRoot(el); const v = r.dataset.val; stpSet(r, v === '' ? Math.max(0, +r.dataset.family - +r.dataset.step) : +v - +r.dataset.step); return true; },
+  stpSet(el) { stpSet(stpRoot(el), +el.dataset.v); return true; },
+  stpClear(el) { stpSet(stpRoot(el), null); return true; },
+  stpEdit(el) {
+    const r = stpRoot(el), money = r.dataset.kind === 'money', cur = r.dataset.val === '' ? r.dataset.family : r.dataset.val;
+    const inp = document.createElement('input'); inp.className = 'stp-in'; inp.setAttribute('inputmode', money ? 'decimal' : 'numeric'); inp.size = 7; inp.autocomplete = 'off'; inp.setAttribute('aria-label', r.dataset.label + ', type an exact amount');
+    inp.value = money ? (+cur / 100).toFixed(2) : String(cur);
+    el.replaceWith(inp); inp.focus(); inp.select();
+    let fin = false; const done = ok => { if (fin || !inp.isConnected) return; fin = true; if (ok) { const n = money ? E.parseCents(inp.value.trim()) : parseInt(inp.value, 10); if (n !== null && Number.isFinite(n)) { const b = document.createElement('button'); b.type = 'button'; b.className = 'stp-v'; b.dataset.act = 'stpEdit'; inp.replaceWith(b); stpSet(r, n); return; } } const b = document.createElement('button'); b.type = 'button'; b.className = 'stp-v'; b.dataset.act = 'stpEdit'; inp.replaceWith(b); stpPaint(r); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } });
+    inp.addEventListener('blur', () => done(true));
+    return true;
+  },
+  rateStep(el) { const r = el.closest('.rate'); ratePaint(r, +r.querySelector('input[type=hidden]').value + +el.dataset.d); return true; },
+  rateStop(el) { ratePaint(el.closest('.rate'), +el.dataset.v); return true; },
   wdReceipt(el) { const r = S.requests.find(x => x.id === +el.dataset.r); if (r) receiptSheet(E.withdrawalReceipt(S, r), false); return true; },
   wdSheet(el) { withdrawalSheet(+el.dataset.r); return true; },
   async handOver(el) { await act('handOver', { id: +el.dataset.r }); const r = S.requests.find(x => x.id === +el.dataset.r); closeSheet(); toast('Marked handed over' + (r ? ' · ' + fmt(r.cents) + ' to ' + S.kids[r.kid].name : '') + ' ✓'); },
@@ -2090,7 +2167,8 @@ document.addEventListener('input', e => {
   if (e.target && e.target.id === 'pin-type') { onPinInput(e); return; }
   { const fe = e.target && e.target.closest && e.target.closest('form[data-form]'); const er = fe && fe.querySelector('.form-err'); if (er && er.textContent) er.textContent = ''; }
   const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]');
-  if (rf) { try { const fd = new FormData(rf); const pv = document.getElementById('rules-preview'); const sp = E.parseBps(String(fd.get('spend') || '')), af = E.parseBps(String(fd.get('after') || '')), te = E.parseBps(String(fd.get('teaser') || '')); if (pv && sp !== null && af !== null && te !== null) pv.textContent = rulesPreviewText({ teaserOn: fd.get('teaserOn') === 'on', teaser: te, after: af, spend: sp }); } catch (x) {} return; }
+  if (e.target && e.target.matches && e.target.matches('.rate-rng')) { ratePaint(e.target.closest('.rate'), +e.target.value); return; }
+  if (rf) { updateRulesPreview(rf); return; }
   const el = e.target.closest('[data-act=projSave]'); if (!el) return;
   try { A.projSave(el); } catch (err) { toast(err.message, true); }
 });
