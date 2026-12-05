@@ -1128,7 +1128,7 @@ const A = {
   async inviteSheet() {
     const rec = (await api('createInvite')).result;
     sheet(`<div class="sheet-h"><b>Invite a grown-up</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${inviteBlock(rec)}`);
-    drawInviteQr(); drawGoogleButton(); return true;
+    drawInviteQr(); return true;
   },
   async shareInvite(el) {
     const url = el.dataset.link;
@@ -1398,7 +1398,7 @@ function afterRender() {
   if (ui.screen === 'scan' && !ui.busy) startScan();
   else if (ui.screen !== 'scan') stopScan();
   if (ui.screen === 'pin' || ui.screen === 'parentCode') focusPinInput();
-  drawInviteQr();
+  drawInviteQr(); drawGoogleButton();
 }
 async function startPair() {
   ui.busy = true; render();
