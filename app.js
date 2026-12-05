@@ -1,4 +1,5 @@
-import * as E from './engine.js?v=11';
+import * as E from './engine.js?v=12';
+import { API_URL, APPLE_CLIENT_ID, APPLE_REDIRECT_URI, GOOGLE_CLIENT_ID } from './config.js?v=12';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -18,12 +19,18 @@ function load() {
 }
 // ---------- device setup: demo vs. our real family bank ----------
 const DEVICE_KEY = 'piggy-bank-device-v1', SESSION_KEY = 'piggy-bank-session-v1', PROFILES_KEY = 'piggy-bank-profiles-v1';
-// After the Apps Script web app is deployed, its /exec URL can be baked in here so devices only need the family code.
-const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbzvzvTB3Oef_bshuUmTbwUvY1wBK4HfgRFXWQrirW05tciQyfQe8UMW4L9PvR3TS59rUw/exec';
+// v12: the family bank API (no more Apps Script / family code). ?api= overrides it for local testing.
+// ?api= is a local-testing knob only (localhost); a link can never point a device at another server.
+const API_OVERRIDE = (() => { try { const a = new URLSearchParams(location.search).get('api') || ''; return /^http:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(a) ? a.replace(/\/$/, '') : ''; } catch (e) { return ''; } })();
 const getJSON = (k, st = localStorage) => { try { return JSON.parse(st.getItem(k) || 'null'); } catch (e) { return null; } };
 const setJSON = (k, v, st = localStorage) => { try { if (v == null) st.removeItem(k); else st.setItem(k, JSON.stringify(v)); } catch (e) {} };
-let dev = getJSON(DEVICE_KEY);            // { mode: 'demo' | 'real', apiUrl, familyCode, real? }
+let dev = getJSON(DEVICE_KEY);            // { mode: 'demo' | 'real', v: 2, apiUrl, familyId, deviceToken, real? }
+// Devices set up for the old Apps Script bank (family code) start fresh.
+if (dev && dev.mode === 'real' && dev.v !== 2) { dev = null; setJSON(DEVICE_KEY, null); setJSON(SESSION_KEY, null); setJSON(PROFILES_KEY, null); }
+if (dev && dev.mode === 'demo' && dev.real && dev.real.v !== 2) { dev.real = null; setJSON(DEVICE_KEY, dev); }
 const isReal = () => !!(dev && dev.mode === 'real');
+const apiBase = () => (isReal() && dev.apiUrl) || API_OVERRIDE || API_URL;
+const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
 let sess = isReal() ? getJSON(SESSION_KEY) : null;   // { token, role, kid, parent, exp }
 if (sess && !(sess.exp > Date.now())) { sess = null; setJSON(SESSION_KEY, null); }
 let profiles = isReal() ? getJSON(PROFILES_KEY) : null;
@@ -38,8 +45,10 @@ let S = isReal() ? profileState(profiles) : load();
 const persist = () => { if (isReal()) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 persist();
 
-const ui = { screen: dev ? 'home' : 'welcome', busy: false, dirty: false, setupApi: '', parentPick: null, kid: null, tab: 'home', parent: null, ptab: 'overview', pKid: null, stmt: null, pin: '', pinErr: '', more: {}, pMoney: { kid: 'cora', action: 'deposit' }, projMode: 'save', weeklySave: null, charity: null };
-try { ui.setupApi = new URLSearchParams(location.search).get('api') || ''; } catch (e) {}
+const ui = { screen: dev ? 'home' : 'welcome', busy: false, dirty: false, setupApi: '', parentPick: null, kid: null, tab: 'home', parent: null, ptab: 'overview', pKid: null, stmt: null, pin: '', pinErr: '', more: {}, pMoney: { kid: null, action: 'deposit' }, projMode: 'save', weeklySave: null, charity: null, invite: '', signup: null, setupStep: '', inviteRec: null, familyName: '', identities: null, identLoading: false };
+try { ui.invite = (new URLSearchParams(location.search).get('invite') || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 11); } catch (e) {}
+if (ui.invite && !(isReal() && sess && sess.role === 'parent')) ui.screen = 'welcome';
+try { const su = getJSON('piggy-bank-signup-v1', sessionStorage); if (su && su.exp > Date.now()) { ui.signup = su; if (!sess) { ui.screen = 'setup'; ui.setupStep = 'family'; } } } catch (e) {}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const kidList = () => S.kidOrder.map(k => S.kids[k]);
@@ -289,30 +298,142 @@ function viewHome() {
   return `<main class="home"><header class="brand"><div class="logo">🐷</div><h1>${BRAND}</h1><p>A family bank just for you</p></header>
   <h2 class="ask">Who's banking today?</h2><div class="kid-picks">${kids}</div>
   <button class="grownups" data-act="parentLogin">🔒 Grown-ups</button>
-  ${isReal() ? (kidList().length ? '' : '<p class="info">Connecting to your family bank…</p>') + '<p class="fine">Our family bank · money is tracked by Mom and Dad, not a real bank.</p>'
+  ${isReal() ? (kidList().length ? '' : `<p class="info">${profiles ? 'No kids yet — a grown-up can add them after signing in.' : 'Connecting to your family bank…'}</p>`) + '<p class="fine">Our family bank · money is tracked by Mom and Dad, not a real bank.</p>'
     : `<aside class="hint"><b>Demo hint</b><span>Cora PIN <code>1111</code> · Amelia PIN <code>2222</code> · Grown-ups passcode <code>0000</code></span></aside>
   <p class="fine">Pretend money — no real bank. Demo data only.</p>`}</main>`;
 }
+function appleButton(label) {
+  const ready = !!APPLE_CLIENT_ID;
+  return `<button class="btn apple wide" data-act="appleSignIn"${ready && !ui.busy ? '' : ' disabled'} aria-label="${esc(label)}"><span class="apple-logo" aria-hidden="true"></span>${ready ? esc(label) : 'Sign in with Apple — setup pending'}</button>
+  ${ready ? '' : '<p class="fine">Apple sign-in turns on once the Apple Developer setup is finished.</p>'}
+  ${googleBlock()}
+  ${apiFeatures.devAuth ? `<form data-form="devAuth" class="form dev-auth"><label>Local test sign-in <small>(DEV only)</small></label><input name="email" type="email" placeholder="parent@example.test" required><input name="name" placeholder="First name"><p class="form-err" role="alert"></p><button class="btn wide" type="submit">Dev sign-in</button></form>` : ''}`;
+}
+function googleBlock() {
+  if (!GOOGLE_CLIENT_ID) return `<button class="btn google wide" disabled aria-label="Continue with Google (setup pending)"><span class="g-mark" aria-hidden="true">G</span>Continue with Google — setup pending</button>`;
+  return `<div id="g-btn" class="g-btn" aria-label="Continue with Google"></div>${ui.busy ? '<p class="fine">Signing in…</p>' : ''}`;
+}
+let googleLoading = null, googleInit = false;
+function loadGoogleJs() {
+  if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve();
+  if (googleLoading) return googleLoading;
+  googleLoading = new Promise((ok, bad) => {
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = () => ok(); s.onerror = () => { googleLoading = null; bad(new Error('Could not load Google sign-in.')); };
+    document.head.appendChild(s);
+  });
+  return googleLoading;
+}
+async function drawGoogleButton() {
+  const el = document.getElementById('g-btn');
+  if (!el || !GOOGLE_CLIENT_ID || el.dataset.drawn) return;
+  el.dataset.drawn = '1';
+  try {
+    await loadGoogleJs();
+    if (!googleInit) {
+      window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: onGoogleCredential, ux_mode: 'popup', auto_select: false });
+      googleInit = true;
+    }
+    const live = document.getElementById('g-btn'); if (!live) return;
+    window.google.accounts.id.renderButton(live, { type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', width: Math.min(340, Math.max(220, live.clientWidth || 300)) });
+  } catch (e) { el.dataset.drawn = ''; el.innerHTML = '<p class="fine">Google sign-in could not load. Check the Wi-Fi.</p>'; }
+}
+async function onGoogleCredential(resp) {
+  if (!resp || !resp.credential || ui.busy) return;
+  ui.busy = true; render();
+  try {
+    const res = await apiCall('authOidc', { args: { provider: 'google', idToken: resp.credential } });
+    await afterParentAuth(res);
+  } catch (e) { toast(e.message || 'Google sign-in did not finish.', true); }
+  finally { ui.busy = false; }
+  render();
+}
 function viewWelcome() {
-  const url = ui.setupApi || DEFAULT_API_URL || (dev && dev.real && dev.real.apiUrl) || '';
-  const baked = !!DEFAULT_API_URL && url === DEFAULT_API_URL;
-  const pairCard = canPairQr() ? `<section class="card setup"><h3>📱 Join with a code</h3>
-    <p class="muted">Ask a grown-up already signed in to open Settings and tap <b>Add a device</b>. Scan that QR code, or type the 8-digit number.</p>
+  const inviteCard = ui.invite ? `<section class="card setup invite-card"><h3>💌 You're invited</h3>
+    <p class="muted">Someone in your family invited you to help run your family's Piggy Bank. Sign in with Apple or Google to join. Invite code <code>${esc(ui.invite)}</code>.</p>
+    ${appleButton('Sign in with Apple to join')}</section>` : '';
+  const grown = ui.invite ? '' : `<section class="card setup"><h3>👋 Grown-ups</h3>
+    <p class="muted">Sign in with Apple or Google. The first time, you'll name your family bank and add your kids.</p>
+    ${appleButton('Sign in with Apple')}</section>`;
+  const pairCard = `<section class="card setup"><h3>📱 Kid's phone or iPad</h3>
+    <p class="muted">A grown-up opens Settings → <b>Set up a kid's device</b>. Scan that QR code, or type the 8-digit number.</p>
     <button class="btn primary wide" data-act="scanDevice"${ui.busy ? ' disabled' : ''}>📷 Scan a QR code</button>
     <form data-form="pairCode" class="form" style="margin-top:12px">
       <label>Or type the 8-digit code</label>
       <input name="short" inputmode="numeric" autocomplete="one-time-code" maxlength="9" pattern="[0-9 ]{8,9}" placeholder="1234 5678" ${ui.busy ? 'disabled' : ''}>
       <p class="form-err" role="alert"></p>
       <button class="btn wide" type="submit"${ui.busy ? ' disabled' : ''}>${ui.busy ? 'Connecting…' : 'Connect with this code'}</button>
-    </form></section>` : '';
+    </form></section>`;
   return `<main class="home welcome"><header class="brand"><div class="logo">🐷</div><h1>${BRAND}</h1><p>A family bank just for you</p></header>
-  ${pairCard}
-  <section class="card setup"><h3>${canPairQr() ? 'Or use the family code' : '📱 Set up this device'}</h3><p class="muted">${canPairQr() ? 'If a grown-up would rather type the long family code, they can do that here.' : 'For our real family bank. A grown-up does this once on each phone or iPad.'}</p>
-  <form data-form="setup" class="form">
-   ${baked ? `<input type="hidden" name="api" value="${esc(url)}">` : `<label>Bank address <small>(the web app link)</small></label><input name="api" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(url)}" required>`}
-   <label>Family code</label><input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required>
-   <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">${ui.busy ? 'Connecting…' : 'Connect this device'}</button></form></section>
+  ${inviteCard}${grown}${ui.invite ? '' : pairCard}
   <section class="card"><h3>🧪 Just looking?</h3><p class="muted">Play with pretend money. Nothing you do here touches the real bank.</p><button class="btn wide" data-act="useDemo">Try the demo</button></section></main>`;
+}
+function viewParentSignIn() {
+  return `<main class="home welcome"><button class="back" data-act="home">‹ Back</button>
+  <div class="avatar xl" style="--c:#8f7cff;margin:8px auto">🔒</div><h2 class="ask">Grown-ups only</h2>
+  <section class="card setup"><p class="muted">Sign in the way you did before for ${esc(ui.familyName || 'your family bank')}.</p>${appleButton('Sign in with Apple')}</section></main>`;
+}
+async function linkApple() {
+  const got = await getAppleSignIn(); if (!got) return;
+  const res = await api('linkIdentity', { args: { provider: 'apple', idToken: got.idToken } });
+  ui.identities = res.result.providers; toast('Apple is linked ✓');
+}
+async function loadIdentities() {
+  try { ui.identities = (await api('listIdentities')).result.providers; if (ui.screen === 'parent' && ui.ptab === 'settings') render(); } catch (e) {}
+}
+const KID_COLORS = ['#ff7eb6', '#ff9f4a', '#ffc94a', '#5cc98a', '#4ab8ff', '#8f7cff', '#c77dff', '#ff6b6b'];
+function kidForm(k, opts = {}) {
+  const emoji = (k && k.emoji) || KID_EMOJIS[(kidList().length) % KID_EMOJIS.length];
+  const color = (k && k.color) || KID_COLORS[kidList().length % KID_COLORS.length];
+  return `<form data-form="${opts.form || 'addKid'}" class="form kid-form">${k ? `<input type="hidden" name="kid" value="${esc(k.id)}">` : ''}
+    <label>Name</label><input name="name" maxlength="24" autocomplete="off" autocapitalize="words" placeholder="First name" value="${esc((k && k.name) || '')}" required>
+    <label>Picture</label><div class="pick-emojis">${KID_EMOJIS.map(e => `<label class="emoji-opt"><input type="radio" name="emoji" value="${e}" ${e === emoji ? 'checked' : ''}><span>${e}</span></label>`).join('')}</div>
+    <label>Color</label><div class="color-row">${KID_COLORS.map(c => `<label class="color-opt" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''} aria-label="Color ${c}"><span></span></label>`).join('')}</div>
+    <label>${k ? 'New 4-number PIN <small>(leave blank to keep it)</small>' : 'Secret 4-number PIN'}</label>
+    <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="••••" ${k ? '' : 'required'}>
+    <input name="pin2" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="Type it again" ${k ? '' : 'required'}>
+    <p class="form-err" role="alert"></p>
+    <button class="btn primary wide" type="submit"${ui.busy ? ' disabled' : ''}>${k ? 'Save changes' : (opts.cta || 'Add kid')}</button>
+    ${k ? '' : '<p class="fine">Starts at $0. Weekly allowance begins on the next allowance day.</p>'}</form>`;
+}
+function inviteBlock(rec) {
+  if (!rec) return `<p class="muted">Making an invite…</p>`;
+  const link = appUrl() + '?invite=' + encodeURIComponent(rec.code);
+  return `<div class="invite-box"><p class="muted">On your spouse's iPhone, open this link (or scan the QR), then sign in.</p>
+    <div class="pair-qr" id="invite-qr" data-link="${esc(link)}" role="img" aria-label="QR code for the invite link"></div>
+    <p class="muted">Invite code</p><div class="pair-short">${esc(rec.code)}</div>
+    <div class="actions"><button class="btn primary" data-act="shareInvite" data-link="${esc(link)}">📤 Share link</button><button class="btn" data-act="copyInvite" data-link="${esc(link)}">📋 Copy link</button></div>
+    <p class="fine">Works once, for 14 days. It does not include anyone's PIN.</p></div>`;
+}
+function viewSetup() {
+  const step = ui.setupStep || 'family';
+  const steps = ['family', 'kids', 'invite'];
+  const dots = `<ol class="steps">${steps.map((s, i) => `<li class="${s === step ? 'on' : steps.indexOf(step) > i || step === 'done' ? 'done' : ''}">${i + 1}</li>`).join('')}</ol>`;
+  let body = '';
+  if (step === 'family') {
+    const nm = (ui.signup && ui.signup.name) || '';
+    body = `<h2>Name your family bank</h2><p class="sub">This is just for your family. You can change your settings later.</p>
+    <section class="card"><form data-form="createFamily" class="form">
+      <label>Family bank name</label><input name="name" maxlength="40" placeholder="Our Family Bank" required>
+      <label>Your first name <small>(what the kids call you is fine)</small></label><input name="parentName" maxlength="40" value="${esc(nm.split(' ')[0] || '')}" placeholder="Dad" required>
+      <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit"${ui.busy ? ' disabled' : ''}>${ui.busy ? 'Creating…' : 'Create our bank'}</button></form></section>`;
+  } else if (step === 'kids') {
+    const list = kidList().map(k => `<li class="kid-row">${avatar(k)}<b>${esc(k.name)}</b><button class="link" data-act="editKidSheet" data-k="${esc(k.id)}">Edit</button></li>`).join('');
+    body = `<h2>Add your kids</h2><p class="sub">Each kid gets a picture, a color, and a secret 4-number PIN.</p>
+    ${list ? `<section class="card"><ul class="kid-list">${list}</ul></section>` : ''}
+    <section class="card"><h3>${kidList().length ? 'Add another kid' : 'First kid'}</h3>${kidForm(null)}</section>
+    <button class="btn ${kidList().length ? 'primary' : ''} wide" data-act="setupNext" data-to="invite"${kidList().length ? '' : ' disabled'}>Next: invite your spouse →</button>`;
+  } else if (step === 'invite') {
+    body = `<h2>Invite your spouse</h2><p class="sub">They'll sign in with their own Apple or Google account and see the same family bank.</p>
+    <section class="card">${inviteBlock(ui.inviteRec)}</section>
+    <button class="btn primary wide" data-act="setupNext" data-to="done">Done</button><button class="link wide-link" data-act="setupNext" data-to="done">Skip for now</button>`;
+  } else {
+    body = `<div class="logo big-logo">🎉</div><h2>Your family bank is ready</h2>
+    <section class="card"><ul class="summary"><li>${plural(kidList().length, 'kid')} added: ${kidList().map(k => esc(k.emoji + ' ' + k.name)).join(', ') || '—'}</li>
+    <li>Next: on each kid's iPad, open Piggy Bank and scan the code from <b>Settings → Set up a kid's device</b>.</li></ul></section>
+    <button class="btn primary wide" data-act="setupFinish">Go to the family bank</button>`;
+  }
+  return `<main class="setup-wizard">${step !== 'done' ? dots : ''}${body}</main>`;
 }
 function viewPin() {
   const k = S.kids[ui.kid];
@@ -332,15 +453,15 @@ function viewPair() {
   const sec = Math.max(0, Math.ceil(((p.exp || 0) - Date.now()) / 1000));
   const mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, '0');
   return `<main class="pair-screen"><button class="back" data-act="backSettings">‹ Settings</button>
-    <h2>Add a device</h2>
-    <p class="sub">On the new phone or iPad, open Piggy Bank and scan this code. You can also use the Camera app, or type the number below.</p>
+    <h2>Set up a kid's device</h2>
+    <p class="sub">On the kid's iPad or phone, open Piggy Bank and tap <b>Scan a QR code</b> (or use the Camera app), or type the number below. Kids then log in there with their PIN.</p>
     ${!isReal() ? '<p class="demo-note">Demo — this practice code will not connect a real device.</p>' : ''}
     <div class="pair-qr${sec ? '' : ' expired'}" id="pair-qr" role="img" aria-label="QR code for adding a device"></div>
     <p class="muted">Or type this code</p>
     <div class="pair-short" id="pair-short">${esc(fmtShort(p.short))}</div>
     <p class="pair-timer" id="pair-left">${sec ? 'Expires in ' + mm + ':' + ss : 'This code expired'}</p>
     <button class="btn wide" data-act="refreshPair"${ui.busy ? ' disabled' : ''}>⟳ Refresh</button>
-    <p class="fine">The code works for 5 minutes and only once. It does not include the family code or anyone’s PIN.</p>
+    <p class="fine">The code works for 5 minutes and only once. It does not include anyone’s PIN.</p>
   </main>`;
 }
 function viewScan() {
@@ -606,6 +727,7 @@ function pOverview() {
   const owed = kidList().reduce((a, k) => a + E.owedTotal(S, k.id), 0);
   const cards = kidList().map(pKidCard).join('');
   const feed = S.txs.slice().sort((a, b) => b.day - a.day || b.id - a.id);
+  if (!kidList().length) return `<section class="card setup"><h3>👋 Let's add your kids</h3><p class="muted">Each kid gets a picture, a color, and a 4-number PIN.</p><button class="btn primary wide" data-act="addKidSheet">+ Add a kid</button></section>`;
   return `<section class="total parent-total"><small>Together</small><div class="big">${fmt(owed)}</div></section>
   <div class="kidcards">${cards}</div>
   ${pendingItems()}
@@ -672,15 +794,27 @@ function addGiveSheet() {
     <p class="info">This is family money for giving. It is <b>not</b> matched again. Kids can also move their own Spend or Save into Give, and you can match <b>their</b> part.</p>
     <button class="btn primary wide" type="submit">Add to Give</button></form>`);
 }
+function signInMethodsCard() {
+  const ids = ui.identities || [];
+  const has = n => ids.some(i => i.provider === n);
+  const row = (n, label) => `<li class="kid-row"><b>${label}</b>${has(n) ? '<span class="muted">Linked ✓</span>' : ''}</li>`;
+  const link = has('apple') ? '' : (APPLE_CLIENT_ID
+    ? `<button class="btn apple wide" data-act="linkApple"><span class="apple-logo" aria-hidden="true"></span>Link Apple</button>`
+    : `<button class="btn apple wide" disabled><span class="apple-logo" aria-hidden="true"></span>Link Apple — setup pending</button>`);
+  return `<section class="card"><div class="card-h"><b>How you sign in</b></div>
+    <ul class="kid-list">${row('apple', 'Apple')}${row('google', 'Google')}</ul>${link}
+    <p class="fine">Link Apple once, and either way of signing in opens the same grown-up.</p></section>`;
+}
 function realSettings() {
-  return `<h2 class="h2">PINs &amp; passcodes</h2><section class="card"><form data-form="kidPin" class="form"><label>Set a kid's PIN <small>(4 numbers)</small></label>
-   <select name="kid">${kidList().map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</select>
-   <input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="New 4-number PIN" required>
-   <p class="form-err" role="alert"></p><button class="btn wide" type="submit">Save kid PIN</button></form></section>
-  <section class="card"><form data-form="myPass" class="form"><label>Change my passcode <small>(6–12 numbers)</small></label>
-   <input name="p1" type="password" inputmode="numeric" pattern="[0-9]{6,12}" maxlength="12" autocomplete="new-password" placeholder="New passcode" required>
-   <input name="p2" type="password" inputmode="numeric" pattern="[0-9]{6,12}" maxlength="12" autocomplete="new-password" placeholder="Type it again" required>
-   <p class="form-err" role="alert"></p><button class="btn wide" type="submit">Change my passcode</button></form></section>
+  if (!ui.identities && !ui.identLoading) { ui.identLoading = true; loadIdentities().finally(() => { ui.identLoading = false; }); }
+  const kids = kidList().map(k => `<li class="kid-row">${avatar(k)}<b>${esc(k.name)}</b><button class="link" data-act="editKidSheet" data-k="${esc(k.id)}">Edit</button></li>`).join('');
+  const parents = (S.parents || []).map(p => `<li class="kid-row"><span class="avatar" style="--c:#8f7cff">${esc(p.emoji || '🙂')}</span><b>${esc(p.name)}</b></li>`).join('');
+  return `<h2 class="h2">Family</h2>
+  <section class="card"><div class="card-h"><b>Kids</b><button class="pill" data-act="addKidSheet">+ Add a kid</button></div>
+    <ul class="kid-list">${kids || '<li class="muted">No kids yet.</li>'}</ul><p class="fine">Edit changes a kid's name, picture, color, or PIN.</p></section>
+  <section class="card"><div class="card-h"><b>Grown-ups</b><button class="pill" data-act="inviteSheet">+ Invite</button></div>
+    <ul class="kid-list">${parents}</ul><p class="fine">Grown-ups sign in with Apple or Google. Invite your spouse so they can sign in too.</p></section>
+  ${signInMethodsCard()}
   <section class="card"><h3>⏰ Automatic money</h3><p class="muted">The bank pays allowance on ${E.DOWS[S.settings.allowanceDow]}s at ${S.settings.allowanceHour || 8}:00 and interest on the 1st, by itself. Safe to check anytime:</p><button class="btn wide" data-act="jobsDry">🧪 Check what's due (dry run)</button></section>`;
 }
 function themeBlock() {
@@ -690,11 +824,9 @@ function themeBlock() {
 }
 function deviceSettingsCard() {
   if (isReal()) {
-    const host = (() => { try { return new URL(dev.apiUrl).host; } catch (e) { return '?'; } })();
-    const tail = String(dev.familyCode || '').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
     const st = ({ ok: 'Synced', syncing: 'Syncing…', offline: 'Can’t reach the bank — will retry' })[syncState] || syncState;
     return `<section class="card"><div class="card-h"><b>This device</b></div>
-      <p class="muted">Connected to our family bank <span class="muted">(${esc(host)}, family code ending in <code>${esc(tail)}</code>)</span>.</p>
+      <p class="muted">${deviceLine()}</p>
       <p class="today">Status: <b>${esc(st)}</b></p>
       <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
       <button class="btn danger wide" data-act="forgetAsk">Forget this device</button></section>`;
@@ -708,11 +840,15 @@ function deviceSettingsCard() {
     <button class="btn danger wide" data-act="resetAsk">↺ Reset demo</button>
     ${dev && dev.real ? '<button class="btn wide" data-act="useReal">🐷 Back to our family bank</button>' : '<button class="btn wide" data-act="setupDevice">📱 Set up this device for real</button>'}</section>`;
 }
+function deviceLine() {
+  const host = (() => { try { return new URL(apiBase()).host; } catch (e) { return '?'; } })();
+  return `Connected to ${esc(ui.familyName || 'our family bank')} <span class="muted">(${esc(host)}${dev && dev.deviceToken ? ', kids can log in here' : ''})</span>.`;
+}
 function pSettings() {
   const s = S.settings, pc = b => (b / 100).toString();
-  const devices = canPairQr() ? `<section class="card"><div class="card-h"><b>Devices</b></div>
-    <p class="muted">Add a phone or iPad by showing a QR code the new device can scan. The code works for 5 minutes and only once.</p>
-    <button class="btn primary wide" data-act="addDevice">📱 Add a device</button></section>` : '';
+  const devices = canPairQr() ? `<section class="card"><div class="card-h"><b>Kid devices</b></div>
+    <p class="muted">Show a QR code that a kid's phone or iPad can scan. After that, kids log in there with their PIN. The code works for 5 minutes and only once.</p>
+    <button class="btn primary wide" data-act="addDevice">📱 Set up a kid's device</button></section>` : '';
   return `${themeBlock()}
   ${deviceSettingsCard()}
   ${devices}<section class="card"><form data-form="settings" class="form">
@@ -751,24 +887,20 @@ function summarize(ev) {
   return out.join('');
 }
 function deviceMenu() {
-  const host = (() => { try { return new URL(dev.apiUrl).host; } catch (e) { return '?'; } })();
-  const tail = String(dev.familyCode || '').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
   sheet(`<div class="sheet-h"><b>📱 This device</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
-  <p>Connected to our family bank <span class="muted">(${esc(host)}, family code ending in <code>${esc(tail)}</code>)</span>.</p>
+  <p>${deviceLine()}</p>
   <p class="today">Status: <b>${({ ok: '✓ Synced', syncing: '⟳ Syncing…', offline: '⚠️ Offline — will retry' })[syncState]}</b></p>
   <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
   <button class="btn danger wide" data-act="forgetAsk">Forget this device</button>`);
 }
 function settingsMenu() {
-  if (ui.screen === 'parent') { closeSheet(); ui.ptab = 'settings'; scrollTo(0, 0); return; }
+  if (ui.screen === 'parent') { closeSheet(); ui.ptab = 'settings'; scrollTo(0, 0); if (isReal()) refresh(); return; }
   const theme = themeBlock();
   if (isReal()) {
-    const host = (() => { try { return new URL(dev.apiUrl).host; } catch (e) { return '?'; } })();
-    const tail = String(dev.familyCode || '').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
     const st = ({ ok: 'Synced', syncing: 'Syncing…', offline: 'Can’t reach the bank — will retry' })[syncState] || syncState;
     sheet(`<div class="sheet-h"><b>⚙️ Settings</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
       ${theme}
-      <p class="muted">This device is connected to our family bank <span class="muted">(${esc(host)}, family code ending in <code>${esc(tail)}</code>)</span>.</p>
+      <p class="muted">${deviceLine()}</p>
       <p class="today">Status: <b>${esc(st)}</b></p>
       <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
       <button class="btn danger wide" data-act="forgetAsk">Forget this device</button>`);
@@ -790,16 +922,14 @@ function settingsMenu() {
 let syncState = 'ok';
 let apiFeatures = {};
 const canGiveFromSave = () => !isReal() || !!(apiFeatures && apiFeatures.giveFromSave);
-const canPairQr = () => (dev && dev.mode === 'demo') || !!(apiFeatures && apiFeatures.pairQr);
-const PUBLIC_APP = 'https://sergeo17.github.io/kids-bank-prototype/';
-const pairLink = token => PUBLIC_APP.replace(/\/?$/, '/') + '?pair=' + encodeURIComponent(token);
+const canPairQr = () => true;
+const pairLink = token => appUrl() + '?pair=' + encodeURIComponent(token);
 const fmtShort = c => String(c || '').replace(/\D/g, '').replace(/(\d{4})(\d{4})/, '$1 $2');
 async function loadFeatures() {
   if (dev && dev.mode === 'demo') return;
-  const url = (dev && dev.apiUrl) || ui.setupApi || DEFAULT_API_URL;
-  if (!url) return;
+  const url = apiBase() + '/health';
   try {
-    const r = await fetch(url, { cache: 'no-store', redirect: 'follow' });
+    const r = await fetch(url, { cache: 'no-store' });
     const j = await r.json();
     apiFeatures = (j && j.features) || {};
   } catch (e) {}
@@ -820,17 +950,17 @@ function setSync(st) {
   if (err) { err.hidden = !fail; err.textContent = fail ? 'Can’t sync' : ''; }
 }
 const newReqId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
-async function apiCall(url, familyCode, action, extra) {
+async function apiCall(action, extra = {}) {
   let res;
   try {
-    // text/plain keeps this a "simple" request (no CORS preflight), which Apps Script needs.
-    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, familyCode, ...extra }), redirect: 'follow', cache: 'no-store' });
+    // text/plain keeps this a "simple" request (no CORS preflight); the API parses it as JSON.
+    res = await fetch(apiBase() + '/api', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, ...extra }), cache: 'no-store' });
   } catch (e) { const er = new Error('Can’t reach the bank right now. Check the Wi-Fi and try again.'); er.code = 'offline'; throw er; }
-  let j; try { j = await res.json(); } catch (e) { const er = new Error('The bank sent back something odd. Is the bank address right?'); er.code = 'badresponse'; throw er; }
-  if (!j.ok) { const er = new Error(j.message || 'Something went wrong.'); er.code = j.error || 'error'; throw er; }
+  let j; try { j = await res.json(); } catch (e) { const er = new Error('The bank sent back something odd. Try again in a moment.'); er.code = 'badresponse'; throw er; }
+  if (!j.ok) { const eo = j.error && typeof j.error === 'object' ? j.error : { code: j.error, message: j.message }; const er = new Error(eo.message || 'Something went wrong.'); er.code = eo.code || 'error'; throw er; }
   return j;
 }
-const api = (action, extra = {}) => apiCall(dev.apiUrl, dev.familyCode, action, { token: sess && sess.token, ...extra });
+const api = (action, extra = {}) => apiCall(action, { token: sess && sess.token, ...extra });
 // Demo mode runs the same actions against the local pretend bank.
 const DEMO = {
   requestSpend: a => E.requestSpend(S, { kid: ui.kid, ...a }), requestMove: a => E.requestMove(S, { kid: ui.kid, ...a }),
@@ -860,34 +990,38 @@ async function act(name, args) {
 function handleErr(err) {
   const code = err && err.code;
   if (code === 'session' && isReal()) { sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); ui.screen = 'home'; ui.kid = null; ui.parent = null; closeSheet(); toast('Please sign in again 🔒', true); return; }
-  if (code === 'family' && isReal()) { const real = { apiUrl: dev.apiUrl }; sess = null; setJSON(SESSION_KEY, null); ui.setupApi = real.apiUrl; ui.screen = 'welcome'; closeSheet(); toast('This device needs the family code again.', true); return; }
+  if (code === 'device' && isReal()) { forgetDevice(); closeSheet(); toast('This device was removed from the family bank. A grown-up can set it up again.', true); return; }
   toast((err && err.message) || 'Something went wrong', true);
 }
 async function realLogin() {
-  const isKid = ui.screen === 'pin', pin = ui.pin;
-  const parentId = !isKid && ui.parentPick && ui.parentPick.id;
+  const pin = ui.pin;
+  if (!dev || !dev.deviceToken) { ui.pin = ''; ui.pinErr = 'This device is not set up for kids yet.'; render(); return true; }
   ui.busy = true; setSync('syncing'); render();
   try {
-    const res = await api('login', isKid ? { who: 'kid', kid: ui.kid, pin } : { who: 'parent', parent: parentId, passcode: pin });
-    sess = { token: res.token, role: res.role, kid: res.kid, parent: res.parent, exp: Date.now() + (res.ttl - 60) * 1000 }; setJSON(SESSION_KEY, sess);
+    const res = await apiCall('loginKid', { args: { deviceToken: dev.deviceToken, kid: ui.kid, pin } });
+    sess = { token: res.token, role: 'kid', kid: res.kid, ttl: res.ttl, exp: Date.now() + (res.ttl - 60) * 1000 }; setJSON(SESSION_KEY, sess);
     S = res.state; ui.pin = ''; ui.pinErr = ''; setSync('ok');
-    if (isKid) { ui.screen = 'kid'; ui.tab = 'home'; ui.stmt = null; }
-    else {
-      if (parentId) { passLenIgnore.delete(parentId); rememberParentPassLen(parentId, pin.length); }
-      ui.parent = S.parents.find(p => p.id === res.parent) || ui.parentPick; ui.screen = 'parent'; ui.ptab = 'overview';
-    }
+    ui.screen = 'kid'; ui.tab = 'home'; ui.stmt = null;
   } catch (e) {
     ui.pin = ''; setSync(e.code === 'offline' ? 'offline' : 'ok');
-    if (!isKid && parentId && (e.code === 'pin' || e.code === 'locked')) passLenIgnore.add(parentId);
-    if (e.code === 'family') { ui.busy = false; handleErr(e); render(); return true; }
-    ui.pinErr = e.code === 'pin' || e.code === 'locked' || e.code === 'offline' ? e.message : (e.message || 'Oops, try again');
+    if (e.code === 'device') { ui.busy = false; handleErr(e); render(); return true; }
+    ui.pinErr = e.message || 'Oops, try again';
   } finally { ui.busy = false; }
   render(); return true;
 }
+function forgetDevice() {
+  dev = null; sess = null; profiles = null; ui.familyName = ''; ui.identities = null;
+  [DEVICE_KEY, SESSION_KEY, PROFILES_KEY, PASS_LEN_KEY].forEach(k => setJSON(k, null));
+  S = load(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; ui.pKid = null; setSync('ok');
+}
 async function refreshProfiles() {
-  if (!isReal()) return;
-  try { const res = await api('profiles'); profiles = res.profiles; setJSON(PROFILES_KEY, profiles); if (!sess) { S = profileState(profiles); safeRender(); } if (syncState === 'offline') setSync('ok'); }
-  catch (e) { if (e.code === 'family') { handleErr(e); render(); } else if (e.code === 'offline') setSync('offline'); }
+  if (!isReal() || !dev.deviceToken) return;
+  try {
+    const res = await apiCall('deviceProfiles', { args: { deviceToken: dev.deviceToken } });
+    profiles = res.profiles; ui.familyName = res.familyName || ''; setJSON(PROFILES_KEY, { ...profiles, familyName: ui.familyName });
+    if (!sess) { S = profileState(profiles); safeRender(); }
+    if (syncState === 'offline') setSync('ok');
+  } catch (e) { if (e.code === 'device') { handleErr(e); render(); } else if (e.code === 'offline') setSync('offline'); }
 }
 let refreshing = false;
 async function refresh() {
@@ -897,10 +1031,11 @@ async function refresh() {
   try {
     const res = await api('state'); S = res.state; setSync('ok');
     if (sess.role === 'kid') { if (ui.screen !== 'kid') { ui.kid = sess.kid; ui.screen = 'kid'; ui.tab = 'home'; } }
-    else if (ui.screen !== 'parent') { ui.parent = S.parents.find(p => p.id === sess.parent); ui.screen = 'parent'; ui.ptab = ui.ptab || 'overview'; }
-    sess.exp = Date.now() + (sess.role === 'kid' ? 6 * 3600 - 60 : 3600 - 60) * 1000; setJSON(SESSION_KEY, sess);
+    else if (ui.screen !== 'parent' && ui.screen !== 'setup' && ui.screen !== 'pair') { ui.parent = S.parents.find(p => p.id === sess.parent); ui.screen = 'parent'; ui.ptab = ui.ptab || 'overview'; }
+    else if (!ui.parent || !S.parents.find(p => p.id === ui.parent.id)) ui.parent = S.parents.find(p => p.id === sess.parent) || ui.parent;
+    sess.exp = Date.now() + ((sess.ttl || (sess.role === 'kid' ? 6 * 3600 : 3600)) - 60) * 1000; setJSON(SESSION_KEY, sess);
     safeRender();
-  } catch (e) { setSync(e.code === 'offline' ? 'offline' : 'ok'); if (e.code === 'session' || e.code === 'family') { handleErr(e); render(); } }
+  } catch (e) { setSync(e.code === 'offline' ? 'offline' : 'ok'); if (e.code === 'session' || e.code === 'device') { handleErr(e); render(); } }
   finally { refreshing = false; }
 }
 function safeRender() {
@@ -941,19 +1076,31 @@ const forms = {
     if (short.length !== 8) throw new Error('Type the 8-digit code from the other device.');
     await redeemAndConnect({ short });
   },
-  async setup(fd) {
-    let api = String(fd.get('api') || '').trim(); const code = String(fd.get('code') || '').trim().toUpperCase();
-    if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(api) && !/^http:\/\/(localhost|127\.0\.0\.1):\d+\//.test(api)) throw new Error('The bank address should start with https://script.google.com/');
-    if (code.replace(/[^A-Z0-9]/g, '').length < 16) throw new Error('That family code looks too short — check it and try again.');
+  async devAuth(fd) {
+    const res = await apiCall('authDev', { args: { email: String(fd.get('email') || '').trim(), name: String(fd.get('name') || '').trim() } });
+    await afterParentAuth(res);
+  },
+  async createFamily(fd) {
+    if (!ui.signup) throw new Error('Please sign in again first.');
     ui.busy = true; render();
     try {
-      let res;
-      try { res = await apiCall(api, code, 'profiles', {}); }
-      catch (e) { throw new Error(e.code === 'family' ? 'That family code doesn’t match this bank. Check it and try again.' : e.message); }
-      dev = { mode: 'real', apiUrl: api, familyCode: code }; setJSON(DEVICE_KEY, dev);
-      profiles = res.profiles; setJSON(PROFILES_KEY, profiles); sess = null; setJSON(SESSION_KEY, null);
-      S = profileState(profiles); ui.screen = 'home'; setSync('ok'); toast('This device is connected 🎉');
+      const res = await apiCall('createFamily', { args: { signupToken: ui.signup.token, name: String(fd.get('name') || '').trim(), parentName: String(fd.get('parentName') || '').trim() } });
+      clearSignup();
+      await startParentSession(res);
+      ui.screen = 'setup'; ui.setupStep = 'kids'; toast('Your family bank is created 🎉');
     } finally { ui.busy = false; }
+  },
+  async addKid(fd) {
+    const f = kidFields(fd, true);
+    const res = await api('addKid', { args: f });
+    if (res.state) S = res.state;
+    closeSheet(); toast(f.name + ' is added 🎉');
+  },
+  async editKid(fd) {
+    const f = kidFields(fd, false);
+    const res = await api('editKid', { args: { kid: fd.get('kid'), ...f } });
+    if (res.state) S = res.state;
+    closeSheet(); toast('Saved ✓');
   },
   async kidPin(fd) {
     const pin = String(fd.get('pin') || ''); if (!/^\d{4}$/.test(pin)) throw new Error('Kid PINs are exactly 4 numbers.');
@@ -969,9 +1116,26 @@ const forms = {
 
 // ---------- actions ----------
 const A = {
-  home() { if (isReal() && sess) { const t = sess.token; apiCall(dev.apiUrl, dev.familyCode, 'logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); refreshProfiles(); } ui.parentPick = null; ui.charity = null; ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.pKid = null; ui.stmt = null; ui.pin = ''; ui.pinErr = ''; ui.tab = 'home'; ui.ptab = 'overview'; ui.more = {}; ui.projMode = 'save'; ui.weeklySave = null; },
+  home() { if (isReal() && sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; ui.identities = null; setJSON(SESSION_KEY, null); S = profileState(profiles); refreshProfiles(); } if (isReal() && !dev.deviceToken) { ui.screen = 'welcome'; ui.parent = null; ui.pKid = null; return; } ui.parentPick = null; ui.charity = null; ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.pKid = null; ui.stmt = null; ui.pin = ''; ui.pinErr = ''; ui.tab = 'home'; ui.ptab = 'overview'; ui.more = {}; ui.projMode = 'save'; ui.weeklySave = null; },
   pickKid(el) { ui.kid = el.dataset.k; ui.screen = 'pin'; ui.pin = ''; ui.pinErr = ''; },
-  parentLogin() { ui.screen = isReal() ? 'parentWho' : 'parentCode'; ui.pin = ''; ui.pinErr = ''; },
+  parentLogin() { ui.screen = isReal() ? 'parentSignIn' : 'parentCode'; ui.pin = ''; ui.pinErr = ''; },
+  async appleSignIn() { await appleSignIn(); },
+  async linkApple() { await linkApple(); },
+  async setupNext(el) { ui.setupStep = el.dataset.to; if (ui.setupStep === 'invite' && !ui.inviteRec) { render(); ui.inviteRec = (await api('createInvite')).result; } scrollTo(0, 0); },
+  setupFinish() { ui.screen = 'parent'; ui.ptab = 'overview'; ui.setupStep = ''; ui.inviteRec = null; scrollTo(0, 0); },
+  addKidSheet() { sheet(`<div class="sheet-h"><b>Add a kid</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${kidForm(null)}`); return true; },
+  editKidSheet(el) { const k = S.kids[el.dataset.k]; if (!k) return true; sheet(`<div class="sheet-h"><b>Edit ${esc(k.name)}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${kidForm(k, { form: 'editKid' })}`); return true; },
+  async inviteSheet() {
+    const rec = (await api('createInvite')).result;
+    sheet(`<div class="sheet-h"><b>Invite a grown-up</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${inviteBlock(rec)}`);
+    drawInviteQr(); drawGoogleButton(); return true;
+  },
+  async shareInvite(el) {
+    const url = el.dataset.link;
+    try { if (navigator.share) { await navigator.share({ title: 'Join our Piggy Bank', text: 'Join our family Piggy Bank:', url }); return true; } } catch (e) { if (e && e.name === 'AbortError') return true; }
+    return A.copyInvite(el);
+  },
+  async copyInvite(el) { try { await navigator.clipboard.writeText(el.dataset.link); toast('Link copied 📋'); } catch (e) { toast('Copy this link: ' + el.dataset.link); } return true; },
   pickParent(el) {
     const p = S.parents.find(p => p.id === el.dataset.p);
     if (isReal()) { ui.parentPick = p; ui.screen = 'parentCode'; ui.pin = ''; ui.pinErr = ''; return; }
@@ -1080,7 +1244,7 @@ const A = {
   fill(el) { const i = el.closest('form').querySelector('input[name=amt]'); i.value = el.dataset.v; i.focus(); return true; },
   demoMenu() { return settingsMenu(); },
   settingsMenu() { return settingsMenu(); },
-  useDemo() { closeSheet(); const real = isReal() ? { apiUrl: dev.apiUrl, familyCode: dev.familyCode } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', real }; setJSON(DEVICE_KEY, dev); sess = null; S = load(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
+  useDemo() { closeSheet(); const real = isReal() ? { ...dev, real: undefined } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', real }; setJSON(DEVICE_KEY, dev); sess = null; S = load(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
   useReal() { closeSheet(); if (!dev || !dev.real) return A.setupDevice(); dev = { mode: 'real', ...dev.real }; setJSON(DEVICE_KEY, dev); profiles = getJSON(PROFILES_KEY); S = profileState(profiles); ui.kid = null; ui.parent = null; ui.screen = 'home'; refreshProfiles(); },
   setupDevice() { closeSheet(); stopScan(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; },
   backSettings() { stopPairClock(); ui.screen = 'parent'; ui.ptab = 'settings'; ui.pair = null; },
@@ -1092,8 +1256,8 @@ const A = {
   async refreshPair() { await startPair(); return true; },
 
   refreshNow() { closeSheet(); refresh(); return true; },
-  forgetAsk() { sheet(`<div class="sheet-h"><b>Forget this device?</b><button class="x" data-act="closeSheet">×</button></div><p>This signs out and removes the family code from this device. The bank itself is not changed. You'll need the family code to set it up again.</p><div class="actions"><button class="btn danger" data-act="forget">Forget it</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
-  forget() { closeSheet(); if (sess) A.home(); dev = null; sess = null; profiles = null; [DEVICE_KEY, SESSION_KEY, PROFILES_KEY, PASS_LEN_KEY].forEach(k => setJSON(k, null)); passLenIgnore.clear(); S = load(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; setSync('ok'); toast('This device is forgotten'); },
+  forgetAsk() { sheet(`<div class="sheet-h"><b>Forget this device?</b><button class="x" data-act="closeSheet">×</button></div><p>This signs out and disconnects this device. The bank itself is not changed. A grown-up can set it up again with a new code.</p><div class="actions"><button class="btn danger" data-act="forget">Forget it</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
+  forget() { closeSheet(); if (sess) apiCall('logout', { token: sess.token }).catch(() => {}); forgetDevice(); passLenIgnore.clear(); toast('This device is forgotten'); },
   async jobsDry() {
     const r = await act('runJobs', { dryRun: true });
     const list = (r.wouldPost || []).map(x => `<li>${esc(S.kids[x.kid] ? S.kids[x.kid].name : x.kid)}: ${x.type === 'interest' ? '🌱 interest' : '💵 allowance'} to ${x.bucket} ${fmt(x.cents)} <span class="muted">(${esc(x.date)})</span></li>`).join('');
@@ -1234,6 +1398,7 @@ function afterRender() {
   if (ui.screen === 'scan' && !ui.busy) startScan();
   else if (ui.screen !== 'scan') stopScan();
   if (ui.screen === 'pin' || ui.screen === 'parentCode') focusPinInput();
+  drawInviteQr();
 }
 async function startPair() {
   ui.busy = true; render();
@@ -1245,25 +1410,115 @@ async function startPair() {
   } finally { ui.busy = false; }
 }
 async function redeemAndConnect({ token, short }) {
-  if (!isReal() && (dev && dev.mode === 'demo')) {
-    throw new Error('This is the demo — pairing a real device needs the family bank.');
-  }
-  const apiUrl = ui.setupApi || DEFAULT_API_URL;
-  if (!apiUrl) throw new Error('The bank address is missing.');
+  if (sess && sess.role === 'parent') throw new Error('This device is signed in as a grown-up. Scan the code on the kid\'s device instead.');
   ui.busy = true; render();
   try {
-    const res = await apiCall(apiUrl, '', 'redeemPairToken', { args: { token, short } });
-    const code = res && res.result && res.result.familyCode;
-    if (!code) throw new Error('That code did not work. Ask a grown-up for a new one.');
-    const prof = await apiCall(apiUrl, code, 'profiles', {});
-    dev = { mode: 'real', apiUrl, familyCode: code }; setJSON(DEVICE_KEY, dev);
-    profiles = prof.profiles; setJSON(PROFILES_KEY, profiles);
+    const res = await apiCall('redeemPairToken', { args: { token, short, label: deviceLabel('Kid device') } });
+    const r = res && res.result;
+    if (!r || !r.deviceToken) throw new Error('That code did not work. Ask a grown-up for a new one.');
+    dev = { mode: 'real', v: 2, apiUrl: apiBase(), familyId: r.familyId, deviceToken: r.deviceToken }; setJSON(DEVICE_KEY, dev);
     sess = null; setJSON(SESSION_KEY, null);
+    await refreshProfiles();
     S = profileState(profiles); ui.screen = 'home'; ui.pair = null;
     stopScan();
     try { history.replaceState({}, '', location.pathname + (location.hash || '')); } catch (e) {}
     setSync('ok'); toast('This device is connected 🎉');
   } finally { ui.busy = false; }
+}
+const deviceLabel = base => { const ua = navigator.userAgent || ''; const kind = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : 'Browser'; return base + ' · ' + kind; };
+function clearSignup() { ui.signup = null; setJSON('piggy-bank-signup-v1', null, sessionStorage); }
+function kidFields(fd, isNew) {
+  const name = String(fd.get('name') || '').trim(), pin = String(fd.get('pin') || ''), pin2 = String(fd.get('pin2') || '');
+  if (!name) throw new Error('Type a name.');
+  if (isNew || pin || pin2) {
+    if (!/^\d{4}$/.test(pin)) throw new Error('The PIN is exactly 4 numbers.');
+    if (pin !== pin2) throw new Error('Those two PINs don’t match.');
+  }
+  const out = { name, emoji: fd.get('emoji'), color: fd.get('color') };
+  if (pin) out.pin = pin;
+  return out;
+}
+let appleLoading = null;
+function loadAppleJs() {
+  if (window.AppleID) return Promise.resolve();
+  if (appleLoading) return appleLoading;
+  appleLoading = new Promise((ok, bad) => {
+    const s = document.createElement('script');
+    s.src = 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js';
+    s.onload = () => ok(); s.onerror = () => { appleLoading = null; bad(new Error('Could not load Sign in with Apple. Check the Wi-Fi and try again.')); };
+    document.head.appendChild(s);
+  });
+  return appleLoading;
+}
+async function getAppleSignIn() {
+  if (!APPLE_CLIENT_ID) throw new Error('Sign in with Apple is not set up yet.');
+  await loadAppleJs();
+  const state = newReqId();
+  window.AppleID.auth.init({ clientId: APPLE_CLIENT_ID, scope: 'name email', redirectURI: APPLE_REDIRECT_URI || appUrl(), state, usePopup: true });
+  let r;
+  try { r = await window.AppleID.auth.signIn(); }
+  catch (e) { if (e && (e.error === 'popup_closed_by_user' || e.error === 'user_cancelled_authorize')) return null; throw new Error('Apple sign-in did not finish. Try again.'); }
+  const idToken = r && r.authorization && r.authorization.id_token;
+  if (!idToken) throw new Error('Apple sign-in did not finish. Try again.');
+  if (r.authorization.state && r.authorization.state !== state) throw new Error('Apple sign-in did not match. Try again.');
+  return { idToken, user: r.user || null };
+}
+async function appleSignIn() {
+  const got = await getAppleSignIn(); if (!got) return;
+  const { idToken, user } = got; const r = { user };
+  ui.busy = true; render();
+  try {
+    // Apple only includes the name the very first time someone signs in.
+    const res = await apiCall('authOidc', { args: { provider: 'apple', idToken, user: r.user || null } });
+    await afterParentAuth(res);
+  } finally { ui.busy = false; }
+}
+async function afterParentAuth(res) {
+  if (res.needsFamily) {
+    if (ui.invite) {
+      const j = await apiCall('acceptInvite', { args: { signupToken: res.signupToken, code: ui.invite, parentName: (res.pending && res.pending.name || '').split(' ')[0] } });
+      const code = ui.invite; ui.invite = '';
+      try { history.replaceState({}, '', location.pathname); } catch (e) {}
+      await startParentSession(j);
+      ui.screen = 'parent'; ui.ptab = 'overview'; toast('You joined the family bank 🎉');
+      return code;
+    }
+    if (isReal() && dev.familyId) throw new Error('That Apple ID isn’t part of this family bank yet. Ask for an invite.');
+    ui.signup = { token: res.signupToken, name: (res.pending && res.pending.name) || '', exp: Date.now() + 25 * 60 * 1000 };
+    setJSON('piggy-bank-signup-v1', ui.signup, sessionStorage);
+    ui.screen = 'setup'; ui.setupStep = 'family';
+    return;
+  }
+  if (isReal() && dev.familyId && dev.familyId !== res.familyId) {
+    apiCall('logout', { token: res.token }).catch(() => {});
+    throw new Error('That Apple ID belongs to a different family bank.');
+  }
+  if (ui.invite) { ui.invite = ''; try { history.replaceState({}, '', location.pathname); } catch (e) {} toast('You already belong to a family bank — signed you in.'); }
+  await startParentSession(res);
+  ui.screen = 'parent'; ui.ptab = 'overview';
+}
+async function startParentSession(res) {
+  sess = { token: res.token, role: 'parent', parent: res.parent, ttl: res.ttl, exp: Date.now() + ((res.ttl || 3600) - 60) * 1000 }; setJSON(SESSION_KEY, sess);
+  const prev = isReal() ? dev : (dev && dev.real) || null;
+  dev = { mode: 'real', v: 2, apiUrl: apiBase(), familyId: res.familyId, deviceToken: prev && prev.familyId === res.familyId ? prev.deviceToken : undefined };
+  setJSON(DEVICE_KEY, dev);
+  const st = await api('state'); S = st.state;
+  ui.parent = S.parents.find(p => p.id === res.parent) || { id: res.parent, name: 'Grown-up', emoji: '🙂' };
+  // Let kids log in on this grown-up's device too ("Switch to kids").
+  if (!dev.deviceToken) {
+    try {
+      const pr = (await api('createPairToken')).result;
+      const rd = (await apiCall('redeemPairToken', { args: { token: pr.token, label: deviceLabel('Grown-up device') } })).result;
+      dev.deviceToken = rd.deviceToken; setJSON(DEVICE_KEY, dev);
+    } catch (e) {}
+  }
+  refreshProfiles();
+  setSync('ok');
+}
+function drawInviteQr() {
+  const el = document.getElementById('invite-qr');
+  if (!el || el.dataset.drawn || typeof qrcode !== 'function') return;
+  try { const qr = qrcode(0, 'M'); qr.addData(el.dataset.link); qr.make(); el.innerHTML = qr.createSvgTag(6, 2); el.dataset.drawn = '1'; } catch (e) {}
 }
 async function tryPairFromUrl() {
   let token = '';
@@ -1276,7 +1531,7 @@ async function tryPairFromUrl() {
 function render() {
   applyEmojiOverrides();
   const app = $('#app'); const scr = ui.screen; let html;
-  if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho(); else if (scr === 'pair') html = viewPair(); else if (scr === 'scan') html = viewScan();
+  if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho(); else if (scr === 'pair') html = viewPair(); else if (scr === 'scan') html = viewScan(); else if (scr === 'setup') html = viewSetup(); else if (scr === 'parentSignIn') html = viewParentSignIn();
   else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[ui.tab](k)); }
   else if (ui.ptab === 'settings') html = parentShell(pSettings());
   else if (ui.pKid && S.kids[ui.pKid]) html = parentShell(pKidDetail(S.kids[ui.pKid]));
@@ -1313,18 +1568,18 @@ document.addEventListener('submit', e => {
   if (e.target && e.target.closest('form.pin-type-form')) { e.preventDefault(); pinEntry('ok'); return; }
   const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
   const showErr = err => { if (err && (err.code === 'session' || err.code === 'family')) { handleErr(err); render(); return; } const p = document.querySelector(`form[data-form="${f.dataset.form}"] .form-err`) || f.querySelector('.form-err'); if (p) p.textContent = err.message; else toast(err.message, true); };
-  if (ui.busy && f.dataset.form !== 'setup') { toast('Hang on — still saving…'); return; }
+  if (ui.busy) { toast('Hang on — still saving…'); return; }
   let r; const fd = new FormData(f);
   try { r = forms[f.dataset.form](fd); } catch (err) { showErr(err); return; }
-  Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'setup') render(); showErr(err); });
+  Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'createFamily') render(); showErr(err); });
 });
 render(); setSync('ok');
-loadFeatures().then(() => { if (ui.screen === 'welcome' || (ui.screen === 'parent' && ui.ptab === 'settings')) render(); });
-if (isReal()) { refreshProfiles(); if (sess) refresh(true); }
+loadFeatures().then(() => { if (ui.screen === 'welcome' || ui.screen === 'parentSignIn' || (ui.screen === 'parent' && ui.ptab === 'settings')) render(); });
+if (isReal()) { if (profiles && profiles.familyName) ui.familyName = profiles.familyName; refreshProfiles(); if (sess) refresh(true); }
 tryPairFromUrl();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=11').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=12').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); }, setFeatures: f => { apiFeatures = Object.assign({}, apiFeatures, f || {}); } };

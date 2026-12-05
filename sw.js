@@ -1,6 +1,6 @@
 // Tiny offline cache: network first, fall back to cache. Bump VERSION to refresh.
-const VERSION = 'piggy-v11';
-const FILES = ['./', 'index.html', 'styles.css', 'styles.css?v=11', 'app.js', 'app.js?v=11', 'engine.js', 'engine.js?v=11', 'manifest.webmanifest', 'manifest.webmanifest?v=11', 'vendor/qrcode-generator.js', 'vendor/qrcode-generator.js?v=11', 'vendor/jsQR.min.js', 'vendor/jsQR.min.js?v=11', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon.svg'];
+const VERSION = 'piggy-v12';
+const FILES = ['./', 'index.html', 'styles.css', 'styles.css?v=12', 'app.js', 'app.js?v=12', 'engine.js', 'engine.js?v=12', 'config.js', 'config.js?v=12', 'manifest.webmanifest', 'manifest.webmanifest?v=12', 'vendor/qrcode-generator.js', 'vendor/qrcode-generator.js?v=12', 'vendor/jsQR.min.js', 'vendor/jsQR.min.js?v=12', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
