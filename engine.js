@@ -47,6 +47,16 @@ export const defaultCharities = () => ([
     ],
   },
   {
+    id: 'st-jude', name: "St. Jude Children's Research Hospital", emoji: '🌟', cause: "Kids' health",
+    url: 'https://www.stjude.org/', example: false,
+    blurb: 'They treat kids with cancer and other serious illnesses, and families never get a bill for care.',
+    impacts: [
+      'Families never receive a bill from St. Jude for treatment, travel, housing, or food.',
+      'That way, a family can focus on helping their child get better.',
+      'Gifts also help St. Jude find better treatments for childhood cancer and other serious illnesses.',
+    ],
+  },
+  {
     id: 'donorschoose', name: 'DonorsChoose', emoji: '📚', cause: 'Kids and classrooms',
     url: 'https://www.donorschoose.org/', example: false,
     blurb: 'They buy books, pencils, and other supplies for classrooms that do not have enough.',
@@ -562,7 +572,14 @@ export function migrate(s) {
       }
     });
   }
+  const have = new Set((s.charities || []).map(c => c.id));
+  const missing = defaultCharities().filter(d => !have.has(d.id));
+  if (missing.length) {
+    const byId = new Map((s.charities || []).map(c => [c.id, c]));
+    const extras = (s.charities || []).filter(c => !defaultCharities().some(d => d.id === c.id));
+    s.charities = defaultCharities().map(d => byId.get(d.id) || d).concat(extras);
+  }
   s.charities = (s.charities || defaultCharities()).map(enrichCharity);
   s.settings.charityExampleOnly = false;
-  s.v = 3; return s;
+  s.v = 4; return s;
 }

@@ -208,8 +208,8 @@ html[data-theme=dark]{
 /* give / gift / charity */
 .bucket.giveb,.hero.giveh{background:linear-gradient(160deg,#ffe9a8,#fff3cc);color:var(--on-color)}
 .bucket.giftb{background:linear-gradient(160deg,#ffd0e8,#ffe8f4);color:var(--on-color)}
-.charity-grid{display:grid;grid-template-columns:1fr;gap:10px}
-@media(min-width:700px){.charity-grid{grid-template-columns:1fr 1fr}}
+.charity-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(min-width:700px){.charity-grid{grid-template-columns:1fr 1fr 1fr}}
 .charity-card{position:relative;text-align:left;background:var(--card);border:3px solid var(--line);border-radius:20px;padding:16px 14px 12px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--sh);color:inherit}
 .charity-card .g-ic{font-size:2rem}
 .charity-card:disabled{opacity:.45}
@@ -293,3 +293,7 @@ button.back.inline { background: none; border: 0; color: var(--muted); font: inh
 body:has(#app.screen-pair) .gear,
 body:has(#app.screen-scan) .gear,
 body:has(#app.screen-welcome) .gear { display: none; }
+
+.charity-card{height:100%;min-width:0}
+.charity-card b{font-size:.92rem;line-height:1.25;letter-spacing:-.02em}
+.charity-card small{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}

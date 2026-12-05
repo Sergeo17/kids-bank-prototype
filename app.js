@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=7';
+import * as E from './engine.js?v=8';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -867,7 +867,7 @@ const A = {
     const c = el.dataset.id ? E.enrichCharity(S.charities.find(x => String(x.id) === String(el.dataset.id))) : { name: '', emoji: '💛', blurb: '' };
     sheet(`<div class="sheet-h"><b>${c.id ? 'Edit a place to give' : 'New place to give'}</b><button class="x" data-act="closeSheet">×</button></div>
       <form data-form="charity" class="form">${c.id ? `<input type="hidden" name="id" value="${esc(c.id)}">` : ''}
-      <label>Picture</label><div class="emojis">${['🐾','🍋','📚','🍎','🏞️','💛','🌳','🏥','🎨','⭐'].map(e => `<label><input type="radio" name="emoji" value="${e}" ${e === (c.emoji || '💛') ? 'checked' : ''}><span>${e}</span></label>`).join('')}</div>
+      <label>Picture</label><div class="emojis">${['🐾','🍋','🌟','📚','🍎','🏞️','💛','🌳','🏥','🎨','⭐'].map(e => `<label><input type="radio" name="emoji" value="${e}" ${e === (c.emoji || '💛') ? 'checked' : ''}><span>${e}</span></label>`).join('')}</div>
       <label>Name</label><input name="name" maxlength="40" value="${esc(c.name || '')}" required>
       <label>Kid-friendly description</label><input name="blurb" maxlength="120" value="${esc(c.blurb || '')}" placeholder="They help kids in a simple way." required>
       <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save card</button></form>`);
@@ -1110,5 +1110,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=7').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=8').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); }, setFeatures: f => { apiFeatures = Object.assign({}, apiFeatures, f || {}); } };

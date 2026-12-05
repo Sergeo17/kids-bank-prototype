@@ -192,7 +192,7 @@ console.log('chart/projection tests passed');
 {
   const s = E.seed(E.fromYMD(2026, 12, 4));
   const names = s.charities.map(c => c.id);
-  if (!names.includes('best-friends') || names.includes('park')) throw new Error('real charities not seeded');
+  if (!names.includes('best-friends') || !names.includes('st-jude') || names.length < 6 || names.includes('park')) throw new Error('real charities not seeded');
   const before = E.balance(s, 'cora', 'save');
   const waiting = E.waitingMoves(s, 'cora').reduce((a, m) => a + m.cents, 0);
   if (before - waiting < 400) throw new Error('need enough movable Save for test');
