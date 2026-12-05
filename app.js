@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=13';
-import { API_URL, APPLE_CLIENT_ID, APPLE_REDIRECT_URI, GOOGLE_CLIENT_ID } from './config.js?v=13';
+import * as E from './engine.js?v=14';
+import { API_URL, APPLE_CLIENT_ID, APPLE_REDIRECT_URI, GOOGLE_CLIENT_ID } from './config.js?v=14';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -402,6 +402,10 @@ function inviteBlock(rec) {
   return `<div class="invite-box"><p class="muted">On your spouse's iPhone, open this link (or scan the QR), then sign in.</p>
     <div class="pair-qr" id="invite-qr" data-link="${esc(link)}" role="img" aria-label="QR code for the invite link"></div>
     <p class="muted">Invite code</p><div class="pair-short">${esc(rec.code)}</div>
+    ${apiFeatures.emailInvites ? `<form data-form="sendInvite" class="form email-invite"><label>Or email it from Centsible Kids</label>
+      <input name="email" type="email" inputmode="email" autocomplete="off" autocapitalize="off" placeholder="their@email.com" required>
+      <input name="name" maxlength="40" autocomplete="off" placeholder="Their first name (optional)">
+      <p class="form-err" role="alert"></p><button class="btn wide" type="submit">✉️ Send invite</button></form><p class="fine">— or share it yourself —</p>` : ''}
     <div class="actions"><button class="btn primary" data-act="shareInvite" data-link="${esc(link)}">📤 Share link</button><button class="btn" data-act="copyInvite" data-link="${esc(link)}">📋 Copy link</button></div>
     <p class="fine">Works once, for 14 days. It does not include anyone's PIN.</p></div>`;
 }
@@ -1080,6 +1084,12 @@ const forms = {
     const res = await apiCall('authDev', { args: { email: String(fd.get('email') || '').trim(), name: String(fd.get('name') || '').trim() } });
     await afterParentAuth(res);
   },
+  async sendInvite(fd) {
+    const email = String(fd.get('email') || '').trim();
+    const res = await api('sendInvite', { args: { email, name: String(fd.get('name') || '').trim() } });
+    toast('Invite sent to ' + res.result.sentTo + ' ✉️');
+    document.querySelectorAll('form[data-form="sendInvite"]').forEach(f => f.reset());
+  },
   async createFamily(fd) {
     if (!ui.signup) throw new Error('Please sign in again first.');
     ui.busy = true; render();
@@ -1581,5 +1591,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=13').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=14').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); }, setFeatures: f => { apiFeatures = Object.assign({}, apiFeatures, f || {}); } };
