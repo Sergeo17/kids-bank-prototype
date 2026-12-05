@@ -604,3 +604,6 @@ html[data-resolved=dark] .grab-cta{color:#04222a}
 .fld .seg-c label{margin:0;display:block}
 .fld .stp-wrap .link{margin:0}
 .rules-form .check{justify-content:flex-start;min-height:44px}.rules-form .check input{width:22px;height:22px;flex:none;margin:0}
+/* Super interest is a monthly rate: make the unit unmistakable */
+.mo{display:inline-block;background:#f6d77a;color:#4a3300;border-radius:99px;padding:0 9px;line-height:1.5;font-weight:900;font-size:.92em;white-space:nowrap}
+.rate-unit.mo{font-size:.95rem}

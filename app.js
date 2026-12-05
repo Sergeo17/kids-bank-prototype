@@ -558,7 +558,7 @@ function kidSave(k) {
     return ready ? `<li class="move ready"><div class="m-top"><b>${peek ? 'Ready — waiting for ' + k.name + ' to confirm ' + fmt(m.cents) + ' to Spend' : '🎉 Ready! Move ' + fmt(m.cents) + ' to Spend?'}</b><small>${peek ? 'Asked' : 'You asked'} on ${fmtDayShort(m.startDay)}. It kept earning interest while it waited.</small></div>${peek ? '' : '<div class="actions"><button class="btn primary" data-act="confirmMove" data-m="' + m.id + '">Yes, move it</button><button class="btn" data-act="cancelMove" data-m="' + m.id + '">Keep it saved</button></div>'}</li>`
       : `<li class="move"><div class="m-top"><b>⏳ ${fmt(m.cents)} on its way to Spend</b><span class="count"><b>${left}</b> ${left === 1 ? 'day' : 'days'} to go</span></div><div class="bar"><i style="width:${pct}%"></i></div><small>Ready on ${fmtDay(m.readyDay)}. It stays in Save and keeps earning until then.</small>${peek ? '' : `<button class="link" data-act="cancelMove" data-m="${m.id}">Never mind, cancel</button>`}</li>`; }).join('');
   const earned = E.interestEarned(S, k.id, 'save');
-  return `<section class="hero save" data-tour="k-savehero"><small>🌱 Save</small><div class="big">${fmt(sv)}</div><p class="quiet rate-line">Earning <b>${yr(E.saveRateBps(S, k.id))} a year</b>${sv > 0 ? ` · about ${cNice(E.saveInterestFor(S, k.id, sv))} this month` : ''}${E.teaserActive(S, k.id) ? ' · ⭐ super interest' : ''}</p>${earned ? `<p class="quiet">Interest so far ${fmt(earned)}</p>` : ''}</section>
+  return `<section class="hero save" data-tour="k-savehero"><small>🌱 Save</small><div class="big">${fmt(sv)}</div><p class="quiet rate-line">Earning ${E.teaserActive(S, k.id) ? moRate(E.saveRateBps(S, k.id)) + ' · ⭐ super interest' : `<b>${yr(E.saveRateBps(S, k.id))} a year</b>`}${sv > 0 ? ` · about ${cNice(E.saveInterestFor(S, k.id, sv))} this month` : ''}</p>${earned ? `<p class="quiet">Interest so far ${fmt(earned)}</p>` : ''}</section>
   <section class="card"><div class="card-h"><b>🎯 ${peek ? 'Goals' : 'My goals'}</b>${peek ? '' : '<button class="pill" data-act="newGoal">+ New goal</button>'}</div><ul class="goals">${goals || `<li class="empty">${peek ? 'No goals yet' : 'Pick something to save for!'}</li>`}</ul></section>
   ${moves.length ? `<section class="card"><div class="card-h"><b>Moving money out</b></div><ul class="moves">${mv}</ul></section>` : ''}
   ${peek ? '' : `<div class="actions"><button class="btn primary" data-act="askMove" ${E.movableSave(S, k.id) <= 0 ? 'disabled' : ''}>⏳ Ask to move to Spend</button></div>
@@ -938,7 +938,7 @@ const PARENT_STEPS = [
   { sel: '[data-tour=chores]', ptab: 'overview', title: 'Chores', text: "Set up chores with a payout and a schedule, assigned to certain kids or open for anyone to grab. Kids check them off, you approve in one tap, and the money lands in their jar. Kids who team up on an open chore earn a bonus. The family board shows what's up for grabs on a kitchen iPad.", when: () => kidList().length },
   { sel: '[data-tour=ready]', ptab: 'overview', title: 'Ready to donate', text: "When a kid gives and you say yes, the gift waits here. Tap Pay out: we open the charity's page with the amount filled in. You pay there, then tell us it's done." },
   { sel: '[data-tour=rules-allow]', ptab: 'settings', title: 'Allowance', text: "Pick the weekly amount, the day and the time, for everyone or a different amount for each kid. The bank pays by itself." },
-  { sel: '[data-tour=rules-interest]', ptab: 'settings', title: 'Interest', text: "Every rate is shown as a percent a year, and the bank pays one twelfth of it each month. Save earns more than Spend. Super interest is a head start: it applies until a kid has earned the amount you choose, then the regular Save rate takes over. New rates only apply going forward." },
+  { sel: '[data-tour=rules-interest]', ptab: 'settings', title: 'Interest', text: "Save and Spend rates are shown as a percent a year, and the bank pays one twelfth of it each month. Super interest is the exception: it is a rate per month. It is a head start: it applies until a kid has earned the amount you choose, then the regular Save rate takes over. New rates only apply going forward." },
   { sel: '[data-tour=rules-lockup]', ptab: 'settings', title: 'Save lockup', text: "Money in Save waits before it can move to Spend, then the kid decides. You choose how many days, or turn it off. Giving from Save can skip the wait.", },
   { sel: '[data-tour=charities]', ptab: 'settings', title: 'Charities', text: "Choose which places kids can give to in Money rules, and add your own here." },
   { sel: '[data-tour=grownups]', ptab: 'settings', title: 'Invite your spouse', text: "Send an invite by email, share a link, or show a QR code. They sign in with Google and see the same family bank.", when: () => isReal() },
@@ -950,7 +950,7 @@ const KID_STEPS = [
   { sel: '[data-tour=k-total]', tab: 'home', title: 'All my money', text: "This is all of your money added up." },
   { sel: '[data-tour=k-spend]', tab: 'home', title: '💸 Spend', text: "Spend is for things you want right now, like a toy or a treat. Tap “Take out cash” to withdraw it any time, like an ATM. A parent hands you the cash." },
   { sel: '[data-tour=k-save]', tab: 'home', title: '🌱 Save', text: "Save is for later. Money in here grows all by itself!" },
-  { sel: '[data-tour=k-savehero]', tab: 'save', title: 'What is interest?', text: "Interest is money your money earns! Your Save jar earns a rate each year, and every month the bank adds a little extra. The more you save, the more it grows." },
+  { sel: '[data-tour=k-savehero]', tab: 'save', title: 'What is interest?', text: "Interest is money your money earns! Your Save jar earns interest, and every month the bank adds a little extra. Super interest gives you a bigger rate each month at first. The more you save, the more it grows." },
   { sel: '[data-tour=k-lockup]', tab: 'save', title: 'The Save wait ⏳', text: "Taking money out of Save means waiting a few days first. That helps you think: do I really want it? Then you choose.", when: () => S.settings.lockupOn !== false && S.settings.coolingDays > 0 },
   { sel: '[data-tour=k-give]', tab: 'home', title: '💛 Give', text: "Give is for helping others. You can give to a charity you care about.", when: () => S.settings.giveOn !== false },
   { sel: '[data-tour=k-charities]', tab: 'give', title: 'Pick a place to give', text: "Tap a card to learn what they do. A parent says yes and sends your gift. Then you'll see “Your gift was delivered 💛”.", when: () => S.settings.giveOn !== false },
@@ -1180,12 +1180,14 @@ const hourLabel = h => (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM');
 const pctStr = b => String(+(b / 100).toFixed(2));
 const cNice = c => c < 100 ? c + '¢' : fmt(c);
 const yr = monthlyBps => fmtPct(E.yearlyBps(monthlyBps));
+const MO = '<b class="mo">a month</b>'; // Super interest is the one rate shown per month
+const moRate = bps => `<b>${fmtPct(bps)}</b> ${MO}`;
 const saveMo = (cents, monthlyBps) => E.roundDiv(cents * monthlyBps, 10000);
 const spendMo = (cents, aprBps) => E.roundDiv(cents * aprBps, 120000);
 /** v = { teaserOn, teaser (monthly bps), after (monthly bps), spend (yearly bps) } */
 function rulesPreviewText(v) {
   const exact = bps => bps % 12 === 0 ? '' : '';
-  return `On $20: Save at ${yr(v.after)} a year earns about ${cNice(saveMo(2000, v.after))} this month${v.teaserOn ? `; with Super interest (${yr(v.teaser)} a year) about ${cNice(saveMo(2000, v.teaser))}` : ''}. Spend at ${fmtPct(v.spend)} a year earns about ${cNice(spendMo(2000, v.spend))}.`;
+  return `On $20: Save at ${yr(v.after)} a year earns about ${cNice(saveMo(2000, v.after))} this month${v.teaserOn ? `; with Super interest (${fmtPct(v.teaser)} a month) about ${cNice(saveMo(2000, v.teaser))}` : ''}. Spend at ${fmtPct(v.spend)} a year earns about ${cNice(spendMo(2000, v.spend))}.`;
 }
 // ---------- parent settings (v18): grouped cards, one Edit sheet each ----------
 const kline = (k, html) => `<li class="kline"><span class="kchip" style="--c:${k.color}">${k.emoji} ${esc(k.name)}</span><span class="kl-t">${html}</span></li>`;
@@ -1206,10 +1208,10 @@ function rulesCards() {
   // Interest
   const iLines = kids.map(k => {
     const earned = E.interestEarned(S, k.id, 'save'), on = E.teaserActive(S, k.id), rate = E.saveRateBps(S, k.id);
-    return kline(k, `Save earns <b>${yr(rate)}</b> a year${teaserOn ? (on ? ` · <span class="tag super">⭐ Super interest on</span><small>${fmt(earned)} of ${fmt(s.teaserCapCents)} earned so far</small>` : ` · <span class="tag">regular rate now</span><small>Super interest ended at ${fmt(s.teaserCapCents)} earned</small>`) : ''}`);
+    return kline(k, `Save earns ${on ? moRate(rate) : `<b>${yr(rate)}</b> a year`}${teaserOn ? (on ? ` · <span class="tag super">⭐ Super interest on</span><small>${fmt(earned)} of ${fmt(s.teaserCapCents)} earned so far</small>` : ` · <span class="tag">regular rate now</span><small>Super interest ended at ${fmt(s.teaserCapCents)} earned</small>`) : ''}`);
   }).join('');
   const iEx = `$20 in Save earns about <b>${cNice(saveMo(2000, teaserOn ? s.saveTeaserBps : s.saveAfterBps))}</b> this month${teaserOn ? ` with Super interest, then about ${cNice(saveMo(2000, s.saveAfterBps))}` : ''}. $20 in Spend earns about ${cNice(spendMo(2000, s.spendAprBps))}.`;
-  const interest = rcard('interest', 'var(--save)', '🌱', 'Interest', `Save <b>${yr(s.saveAfterBps)}</b> a year · Spend <b>${fmtPct(s.spendAprBps)}</b> a year`, teaserOn ? `<b>Super interest:</b> Save earns <b>${yr(s.saveTeaserBps)}</b> a year until a kid has earned ${fmt(s.teaserCapCents)} in Save interest. Then the regular rate. Interest is paid monthly.` : 'Super interest is off. Save earns the regular rate, paid monthly.', iLines, iEx, 'rules-interest');
+  const interest = rcard('interest', 'var(--save)', '🌱', 'Interest', `Save <b>${yr(s.saveAfterBps)}</b> a year · Spend <b>${fmtPct(s.spendAprBps)}</b> a year`, teaserOn ? `<b>Super interest:</b> Save earns ${moRate(s.saveTeaserBps)} until a kid has earned ${fmt(s.teaserCapCents)} in Save interest. Then the regular rate. Interest is paid monthly.` : 'Super interest is off. Save earns the regular rate, paid monthly.', iLines, iEx, 'rules-interest');
   // Lockup
   const lockOn = s.lockupOn !== false && s.coolingDays > 0;
   const lLines = kids.map(k => { const w = E.waitingMoves(S, k.id); return kline(k, w.length ? `<b>${fmt(w.reduce((a, m) => a + m.cents, 0))}</b> waiting · ${plural(Math.max(...w.map(m => E.moveDaysLeft(S, m))), 'day')} left` : 'Nothing waiting'); }).join('');
@@ -1235,9 +1237,9 @@ function stepper(name, label, val, o) {
 const moneyStep = (name, label, cents, o) => stepper(name, label, cents, { kind: 'money', ...o });
 /** Yearly-rate slider with labeled stops, a big value, fine ±1 buttons. Value is a yearly percent (string). */
 function rateCtl(name, label, pct, o) {
-  const max = Math.max(o.max, Math.ceil(pct)), stops = o.stops;
-  return `<div class="rate" data-max="${max}" data-label="${esc(label)}"><div class="rate-top"><b class="rate-v" aria-live="polite"></b><span class="rate-unit">a year</span><span class="rate-fine"><button type="button" class="stp-b" data-act="rateStep" data-d="-1" aria-label="Lower ${esc(label)} by 1%">−</button><button type="button" class="stp-b" data-act="rateStep" data-d="1" aria-label="Raise ${esc(label)} by 1%">+</button></span></div>
-    <input type="range" class="rate-rng" min="0" max="${max}" step="1" value="${Math.round(pct)}" aria-label="${esc(label)}, percent a year" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${Math.round(pct)}">
+  const max = Math.max(o.max, Math.ceil(pct)), stops = o.stops, unit = o.unit || 'a year';
+  return `<div class="rate" data-max="${max}" data-label="${esc(label)}" data-unit="${unit}"><div class="rate-top"><b class="rate-v" aria-live="polite"></b><span class="rate-unit${unit === 'a month' ? ' mo' : ''}">${unit}</span><span class="rate-fine"><button type="button" class="stp-b" data-act="rateStep" data-d="-1" aria-label="Lower ${esc(label)} by 1%">−</button><button type="button" class="stp-b" data-act="rateStep" data-d="1" aria-label="Raise ${esc(label)} by 1%">+</button></span></div>
+    <input type="range" class="rate-rng" min="0" max="${max}" step="1" value="${Math.round(pct)}" aria-label="${esc(label)}, percent ${unit}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${Math.round(pct)}">
     <div class="rate-stops">${stops.map(v => `<button type="button" data-act="rateStop" data-v="${v}">${v}%</button>`).join('')}</div><input type="hidden" name="${name}" value="${pctStr(Math.round(pct * 100))}"></div>`;
 }
 /** A compact segmented row (radio buttons under the hood). */
@@ -1293,9 +1295,9 @@ function ruleSheet(g) {
     body = fld('Save interest', 'The regular rate, as a yearly rate. Paid monthly.', rateCtl('after', 'Save interest', E.yearlyBps(s.saveAfterBps) / 100, { max: 60, stops: [0, 2, 5, 10, 12, 24, 60] }), true)
       + fld('Spend interest', 'A yearly rate, paid monthly.', rateCtl('spend', 'Spend interest', s.spendAprBps / 100, { max: 30, stops: [0, 1, 2, 5, 10, 20, 30] }), true)
       + `<h4 class="sh-sub">⭐ Super interest</h4>` + fld('Super interest', 'A higher Save rate to get kids started.', swf('teaserOn', v.teaserOn, 'On'))
-      + fld('Super rate', 'Used until a kid reaches the limit below.', rateCtl('teaser', 'Super interest rate', E.yearlyBps(s.saveTeaserBps) / 100, { max: 60, stops: [0, 12, 24, 36, 48, 60] }), true)
+      + fld('Super rate', 'A monthly rate (not yearly). Used until a kid reaches the limit below.', rateCtl('teaser', 'Super interest rate', s.saveTeaserBps / 100, { max: 10, stops: [0, 1, 2, 3, 5, 10], unit: 'a month' }), true)
       + fld('Ends after a kid earns', 'Total Save interest earned. Then the regular rate.', moneyStep('cap', 'Super interest limit', s.teaserCapCents, { step: 5000, min: 0, max: 10000000 }))
-      + `<p class="rule-preview" id="rules-preview">${rulesPreviewText(v)}</p><p class="fine left">Rates are yearly. The bank pays one twelfth each month. A rate that does not divide evenly is rounded to the nearest hundredth of a percent a month.</p>`;
+      + `<p class="rule-preview" id="rules-preview">${rulesPreviewText(v)}</p><p class="fine left">Save and Spend rates are yearly: the bank pays one twelfth each month, rounded to the nearest hundredth of a percent a month. Super interest is the exception: it is a monthly rate.</p>`;
   } else if (g === 'lockup') {
     title = '⏳ Savings lockup';
     body = fld('Lockup', 'Money leaving Save for Spend has to wait, then the kid decides.', swf('lockupOn', s.lockupOn !== false, 'On'))
@@ -1327,7 +1329,7 @@ function readRules(fd) {
     for (const k of kidList()) { const raw = String(fd.get('ka_' + k.id) || '').trim(); if (raw !== '') { const c = E.parseCents(raw); if (c === null) throw new Error('Check ' + k.name + '’s allowance.'); kidAllowance[k.id] = c; } }
     return { allowanceCents: num('allow', E.parseCents, 'Weekly amount'), allowanceDow: +fd.get('dow'), allowanceHour: +fd.get('hour'), kidAllowance };
   }
-  if (g === 'interest') return { spendAprBps: num('spend', E.parseBps, 'Spend interest'), saveAfterBps: E.monthlyBpsFromYearly(num('after', E.parseBps, 'Save interest')), saveTeaserBps: E.monthlyBpsFromYearly(num('teaser', E.parseBps, 'Super rate')), teaserCapCents: num('cap', E.parseCents, 'Ends after'), teaserOn: fd.get('teaserOn') === 'on' };
+  if (g === 'interest') return { spendAprBps: num('spend', E.parseBps, 'Spend interest'), saveAfterBps: E.monthlyBpsFromYearly(num('after', E.parseBps, 'Save interest')), saveTeaserBps: num('teaser', E.parseBps, 'Super rate'), teaserCapCents: num('cap', E.parseCents, 'Ends after'), teaserOn: fd.get('teaserOn') === 'on' };
   if (g === 'lockup') {
     const cool = parseInt(String(fd.get('cool') || ''), 10);
     if (!Number.isInteger(cool) || cool < 0 || cool > 90) throw new Error('Lockup days: a number from 0 to 90.');
@@ -1351,7 +1353,7 @@ function updateRulesPreview(rf) {
   try {
     const fd = new FormData(rf), pv = document.getElementById('rules-preview'); if (!pv) return;
     const sp = E.parseBps(String(fd.get('spend') || '')), af = E.parseBps(String(fd.get('after') || '')), te = E.parseBps(String(fd.get('teaser') || ''));
-    if (sp !== null && af !== null && te !== null) pv.textContent = rulesPreviewText({ teaserOn: fd.get('teaserOn') === 'on', teaser: E.monthlyBpsFromYearly(te), after: E.monthlyBpsFromYearly(af), spend: sp });
+    if (sp !== null && af !== null && te !== null) pv.textContent = rulesPreviewText({ teaserOn: fd.get('teaserOn') === 'on', teaser: te, after: E.monthlyBpsFromYearly(af), spend: sp });
   } catch (x) {}
 }
 function pSettings() {
@@ -1370,7 +1372,7 @@ function pSettings() {
   <div class="set-stack">${devices}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>
   <h2 class="h2">Look &amp; help</h2>
   <div class="set-stack">${themeBlockCard()}${tourCard()}
-  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Every rate is a percent <b>a year</b>. The bank pays one twelfth of it each month.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: <b>${yr(s.saveTeaserBps)} a year</b> (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li><li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li><li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>
+  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Save and Spend rates are a percent <b>a year</b>; the bank pays one twelfth of it each month. Super interest is the exception: a percent <b>a month</b>.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: ${moRate(s.saveTeaserBps)} (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li><li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li><li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>
   <p class="legal-links in-set"><a href="privacy.html">Privacy</a><span aria-hidden="true">·</span><a href="terms.html">Terms</a><span aria-hidden="true">·</span><span>Centsible Kids v${APP_VERSION}</span></p></div>`;
 }
 

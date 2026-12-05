@@ -307,7 +307,7 @@ export function advanceDay(s) {
       const teaser = teaserActive(s, kid);
       const SP = s.settings.spendAprBps;
       if (sp > 0) { addTx(s, { kid, bucket: 'spend', cat: 'interest', type: 'interest', cents: sp, label: 'Interest', emoji: '🌱', note: fmtPct(SP) + ' a year, paid monthly' }); ev.push({ day: d, kind: 'interest', kid, bucket: 'spend', cents: sp }); }
-      if (sv > 0) { addTx(s, { kid, bucket: 'save', cat: 'interest', type: 'interest', cents: sv, label: teaser ? 'Super interest' : 'Interest', emoji: teaser ? '⭐' : '🌱', note: fmtPct(yearlyBps(rate)) + ' a year, paid monthly' + (teaser ? ' (super interest)' : '') }); ev.push({ day: d, kind: 'interest', kid, bucket: 'save', cents: sv }); }
+      if (sv > 0) { addTx(s, { kid, bucket: 'save', cat: 'interest', type: 'interest', cents: sv, label: teaser ? 'Super interest' : 'Interest', emoji: teaser ? '⭐' : '🌱', note: teaser ? fmtPct(rate) + ' a month (super interest)' : fmtPct(yearlyBps(rate)) + ' a year, paid monthly' }); ev.push({ day: d, kind: 'interest', kid, bucket: 'save', cents: sv }); }
       if (teaser && !teaserActive(s, kid)) ev.push({ day: d, kind: 'teaserEnded', kid });
     }
   }
