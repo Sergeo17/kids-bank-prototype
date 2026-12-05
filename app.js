@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=12';
-import { API_URL, APPLE_CLIENT_ID, APPLE_REDIRECT_URI, GOOGLE_CLIENT_ID } from './config.js?v=12';
+import * as E from './engine.js?v=13';
+import { API_URL, APPLE_CLIENT_ID, APPLE_REDIRECT_URI, GOOGLE_CLIENT_ID } from './config.js?v=13';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -1581,5 +1581,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=12').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=13').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); }, setFeatures: f => { apiFeatures = Object.assign({}, apiFeatures, f || {}); } };
