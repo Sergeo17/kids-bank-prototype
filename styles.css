@@ -258,3 +258,20 @@ html[data-resolved=dark] .sync-err{background:#5a3f10;color:#ffd890}
 .bucket.wide .b-ic{font-size:2.2rem}
 .bucket.wide .num{margin-left:auto;font-size:2.2rem}
 .bucket.wide em{margin-top:0}
+
+/* Charity detail */
+.charity-hero { text-align: center; padding: 8px 8px 20px; }
+.charity-emo { font-size: 72px; line-height: 1; margin: 8px 0 12px; filter: drop-shadow(0 8px 16px color-mix(in srgb, var(--ink) 8%, transparent)); }
+.charity-hero h2 { font-size: 1.45rem; letter-spacing: -.03em; margin: 0 0 6px; }
+.charity-hero .lead { margin: 10px auto 0; max-width: 28em; color: var(--muted); font-size: .98rem; line-height: 1.45; }
+.cause-tag { display: inline-block; margin: 0; font-style: normal; font-size: .78rem; font-weight: 700; letter-spacing: .02em; color: var(--give, #c45c16); background: color-mix(in srgb, var(--give, #f4a261) 16%, transparent); padding: 3px 10px; border-radius: 999px; }
+.charity-card .cause-tag { margin: 4px 0 2px; }
+ul.impact { margin: 0; padding: 0 0 0 1.15em; }
+ul.impact li { margin: 0 0 10px; line-height: 1.45; }
+ul.impact li:last-child { margin-bottom: 0; }
+.src-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
+.src-list .src { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); }
+.src-list .src.off { opacity: .5; }
+.src-list .src:has(input:checked) { border-color: var(--give, #c45c16); background: color-mix(in srgb, var(--give, #f4a261) 12%, var(--card)); }
+.src-list input { accent-color: var(--give, #c45c16); }
+button.back.inline { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 650; padding: 8px 0 4px; cursor: pointer; }

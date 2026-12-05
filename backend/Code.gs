@@ -33,7 +33,7 @@ var HEADERS = {
   Requests: ['id', 'ts', 'date', 'kind', 'kid', 'otherKid', 'envId', 'charityId', 'cents', 'what', 'status', 'readyDate', 'decidedBy', 'decidedDate', 'note', 'meta'],
   Goals: ['id', 'ts', 'kid', 'name', 'emoji', 'cents', 'active'],
   Envelopes: ['id', 'ts', 'kid', 'kind', 'forKid', 'title', 'occasion', 'createdBy', 'active'],
-  Charities: ['id', 'name', 'emoji', 'blurb', 'example', 'active'],
+  Charities: ['id', 'name', 'emoji', 'blurb', 'example', 'active', 'url', 'cause', 'impacts'],
   Statements: ['kid', 'month', 'frozenTs', 'json'],
   AuditLog: ['ts', 'actor', 'role', 'action', 'ok', 'detail'],
 };
@@ -42,7 +42,7 @@ var DEFAULTS = {
   allowanceCents: 1000, allowanceDow: 0, allowanceHour: 8,
   spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000,
   coolingDays: 14, matchBps: 10000, matchCapCents: 0,
-  allowNegative: false, charityExampleOnly: true,
+  allowNegative: false, charityExampleOnly: false,
 };
 var INT_SETTINGS = ['allowanceCents', 'allowanceDow', 'allowanceHour', 'spendAprBps', 'saveTeaserBps', 'saveAfterBps', 'teaserCapCents', 'coolingDays', 'matchBps', 'matchCapCents', 'nextId'];
 var BOOL_SETTINGS = ['allowNegative', 'charityExampleOnly'];
@@ -55,7 +55,7 @@ var WITHDRAW_TYPES = { store: ['Covered at the store', '🛒'], apple: ['Apple C
 // HTTP
 // ---------------------------------------------------------------------------
 function doGet() {
-  return json_({ ok: true, api: API, version: API_VERSION });
+  return json_({ ok: true, api: API, version: API_VERSION, features: { giveFromSave: true } });
 }
 
 function doPost(e) {
@@ -85,7 +85,7 @@ function handle_(b) {
     Utilities.sleep(400);
     throw E_('family', 'That family code doesn’t match this bank.');
   }
-  if (action === 'ping') return { ok: true, api: API, version: API_VERSION, today: today_() };
+  if (action === 'ping') return { ok: true, api: API, version: API_VERSION, today: today_(), features: { giveFromSave: true } };
   if (action === 'profiles') return { ok: true, profiles: profiles_() };
   if (action === 'login') return login_(b);
 
@@ -492,6 +492,9 @@ var KID_ACTIONS = {
     var ch = rows_('Charities').filter(function (c) { return String(c.id) === String(a.charityId) && bool_(c.active); })[0];
     if (!ch) throw bad_('Pick a place to give.');
     var c = cents_(a.cents);
+    var from = String(a.fromBucket || 'give');
+    if (from === 'spend' || from === 'save') KID_ACTIONS.moveToGive(s, { fromBucket: from, cents: c });
+    else if (from !== 'give') throw bad_('Pick Spend, Save, or Give.');
     var split = giveSplit_(s.kid);
     var free = split.total - pendingDonations_(s.kid);
     if (c > free) throw bad_('You have ' + fmt_(Math.max(0, free)) + ' in Give that isn’t already waiting to be donated.');
@@ -826,7 +829,10 @@ function buildState_(sess) {
     return { id: int_(e.id), kid: e.kid, kind: String(e.kind), forKid: String(e.forKid), title: String(e.title), occasion: String(e.occasion), emoji: '🎁', by: String(e.createdBy) };
   });
   var charities = rows_('Charities').filter(function (c) { return bool_(c.active); }).map(function (c) {
-    return { id: String(c.id), name: String(c.name), emoji: String(c.emoji), blurb: String(c.blurb), example: bool_(c.example) };
+    var impacts = [];
+    try { if (c.impacts) impacts = JSON.parse(c.impacts); } catch (e) { impacts = []; }
+    if (!Array.isArray(impacts)) impacts = [];
+    return { id: String(c.id), name: String(c.name), emoji: String(c.emoji), blurb: String(c.blurb), example: bool_(c.example), url: String(c.url || ''), cause: String(c.cause || ''), impacts: impacts };
   });
   var settingsOut = {};
   ['allowanceCents', 'allowanceDow', 'allowanceHour', 'spendAprBps', 'saveTeaserBps', 'saveAfterBps', 'teaserCapCents', 'coolingDays', 'matchBps', 'matchCapCents', 'allowNegative', 'charityExampleOnly'].forEach(function (k) { settingsOut[k] = s[k]; });

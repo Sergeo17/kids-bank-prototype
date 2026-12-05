@@ -127,7 +127,7 @@ console.log('chart/projection tests passed');
   E.moveToGive(a, { kid: 'cora', fromBucket: 'spend', cents: 2000 });
   let sp = E.giveSplit(a, 'cora');
   assert.equal(sp.fromKid, 2000); assert.equal(sp.fromParent, 2000);
-  const d1 = E.requestDonate(a, { kid: 'cora', charityId: 'park', cents: 2000 }); // $10 kid first + $10 parent give? wait 2000 cents = $20, kid first $20? fromKid is $20 so all kid, match would be $20 but cap $15
+  const d1 = E.requestDonate(a, { kid: 'cora', charityId: 'national-park-foundation', cents: 2000 }); // $10 kid first + $10 parent give? wait 2000 cents = $20, kid first $20? fromKid is $20 so all kid, match would be $20 but cap $15
   assert.equal(d1.kidCents, 2000);
   assert.equal(d1.parentGiveCents, 0);
   assert.equal(d1.matchCents, 1500);
@@ -137,9 +137,9 @@ console.log('chart/projection tests passed');
   assert.equal(E.balance(a, 'cora', 'spend'), spendBefore);
   assert.equal(E.giveBalance(a, 'cora'), giveBefore - 2000);
   assert.equal(d1.matchCents, 1500);
-  assert.match(E.donationCaption(d1, 'Sergio'), /You gave \$20\.00 \+ Sergio matched \$15\.00 = \$35\.00 to Example Park Helpers/);
+  assert.match(E.donationCaption(d1, 'Sergio'), /You gave \$20\.00 \+ Sergio matched \$15\.00 = \$35\.00 to National Park Foundation/);
   // second donate uses remaining parent give, no kid money left → match 0
-  const d2 = E.requestDonate(a, { kid: 'cora', charityId: 'books', cents: 1000 });
+  const d2 = E.requestDonate(a, { kid: 'cora', charityId: 'donorschoose', cents: 1000 });
   assert.equal(d2.kidCents, 0); assert.equal(d2.parentGiveCents, 1000); assert.equal(d2.matchCents, 0);
   E.decideDonate(a, d2.id, true, 'Ashley');
   // statement identity including envelopes
@@ -187,4 +187,19 @@ console.log('chart/projection tests passed');
   let bad = false; try { E.setKidEmoji(s, 'cora', 'not-an-emoji'); } catch (e) { bad = true; }
   if (!bad) throw new Error('expected invalid emoji to fail');
   console.log('emoji picker tests passed');
+}
+
+{
+  const s = E.seed(E.fromYMD(2026, 12, 4));
+  const names = s.charities.map(c => c.id);
+  if (!names.includes('best-friends') || names.includes('park')) throw new Error('real charities not seeded');
+  const before = E.balance(s, 'cora', 'save');
+  const waiting = E.waitingMoves(s, 'cora').reduce((a, m) => a + m.cents, 0);
+  if (before - waiting < 400) throw new Error('need enough movable Save for test');
+  const d = E.requestDonate(s, { kid: 'cora', charityId: 'feeding-america', cents: 400, fromBucket: 'save' });
+  if (E.balance(s, 'cora', 'save') !== before - 400) throw new Error('Save should drop instantly, no cooldown');
+  if (E.giveSplit(s, 'cora').fromKid < 400) throw new Error('kid Give should include the Save money');
+  if (d.matchCents !== 400) throw new Error('match should apply to money given from Save');
+  if (s.moves.some(m => m.status === 'waiting' && m.cents === 400 && m.kid === 'cora' && m.startDay === s.today)) throw new Error('giving from Save must not start a 14-day wait');
+  console.log('give-from-save tests passed');
 }

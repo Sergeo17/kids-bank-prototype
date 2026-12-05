@@ -26,11 +26,64 @@ export const fmtPct = bps => { const v = bps / 100; return (Number.isInteger(v) 
 export const roundDiv = (n, d) => Math.floor((2 * n + d) / (2 * d)); // round half up, n >= 0
 
 export const defaultCharities = () => ([
-  { id: 'park', name: 'Example Park Helpers', emoji: '🌳', blurb: 'They plant flowers and keep the playground tidy.', example: true },
-  { id: 'animals', name: 'Example Animal Friends', emoji: '🐾', blurb: 'They take care of cats and dogs who need a home.', example: true },
-  { id: 'books', name: 'Example Book Nook', emoji: '📚', blurb: 'They give books to kids who need them.', example: true },
+  {
+    id: 'best-friends', name: 'Best Friends Animal Society', emoji: '🐾', cause: 'Animals',
+    url: 'https://bestfriends.org/', example: false,
+    blurb: 'They help homeless dogs and cats find safe places to live and families to love them.',
+    impacts: [
+      'Gifts help pay for food, veterinary care, and shelter for homeless pets.',
+      'They work with animal shelters so more dogs and cats can find families.',
+      'They also help pets stay with their people when a family needs support.',
+    ],
+  },
+  {
+    id: 'alexs-lemonade', name: "Alex's Lemonade Stand Foundation", emoji: '🍋', cause: 'Childhood cancer',
+    url: 'https://www.alexslemonade.org/', example: false,
+    blurb: 'Started by a girl who sold lemonade, this group funds research so kids with cancer can get better.',
+    impacts: [
+      'They say a $50 gift funds one hour of childhood cancer research.',
+      'Gifts also help families travel to the hospital for treatment.',
+      'They have programs that support brothers and sisters of kids with cancer.',
+    ],
+  },
+  {
+    id: 'donorschoose', name: 'DonorsChoose', emoji: '📚', cause: 'Kids and classrooms',
+    url: 'https://www.donorschoose.org/', example: false,
+    blurb: 'They buy books, pencils, and other supplies for classrooms that do not have enough.',
+    impacts: [
+      'You can give as little as $1.',
+      'They buy the exact items a teacher asked for and ship them to the classroom.',
+      'Every donor gets a thank-you from the teacher and a report of how the money was spent.',
+    ],
+  },
+  {
+    id: 'feeding-america', name: 'Feeding America', emoji: '🍎', cause: 'Hunger',
+    url: 'https://www.feedingamerica.org/', example: false,
+    blurb: 'They help fill food banks so families who need dinner can have a meal.',
+    impacts: [
+      'They say $1 helps provide at least 10 meals.',
+      'A lot of the food is donated so it does not go to waste.',
+      'Your gift helps cover sorting, storing, and transporting that food to food banks.',
+    ],
+  },
+  {
+    id: 'national-park-foundation', name: 'National Park Foundation', emoji: '🏞️', cause: 'Parks and outdoors',
+    url: 'https://www.nationalparks.org/', example: false,
+    blurb: "They help take care of America's national parks — the trails, trees, and wild places we visit.",
+    impacts: [
+      'Gifts help take care of trails, visitor centers, and historic places in the parks.',
+      'They help protect wildlife and wild places.',
+      'They also help kids and families visit and learn in the parks.',
+    ],
+  },
 ]);
-export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, matchBps: 10000, matchCapCents: 0 });
+export const enrichCharity = (c) => {
+  if (!c) return c;
+  const cat = defaultCharities().find(x => x.id === c.id);
+  if (!cat) return c;
+  return { ...cat, ...c, impacts: (c.impacts && c.impacts.length) ? c.impacts : cat.impacts, url: c.url || cat.url, cause: c.cause || cat.cause };
+};
+export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0 });
 
 export function newState(today) {
   return {
@@ -249,10 +302,10 @@ export function seed(today) {
     95: () => { addGiftEnvelope(s, { kid: 'cora', forKid: 'amelia', occasion: "Amelia's birthday", cents: 2000, by: 'Sergio' }); },
     101: () => { moveToGive(s, { kid: 'cora', fromBucket: 'spend', cents: 500 }); },
     108: () => { moveToGive(s, { kid: 'amelia', fromBucket: 'spend', cents: 1500 }); },
-    109: () => { const d = requestDonate(s, { kid: 'amelia', charityId: 'books', cents: 1000 }); decideDonate(s, d.id, true, 'Ashley'); },
+    109: () => { const d = requestDonate(s, { kid: 'amelia', charityId: 'donorschoose', cents: 1000 }); decideDonate(s, d.id, true, 'Ashley'); },
     [N - 16]: () => { requestMove(s, { kid: 'cora', cents: 500 }); },
     [N - 9]: () => { requestMove(s, { kid: 'amelia', cents: 1000 }); },
-    [N - 5]: () => { requestDonate(s, { kid: 'amelia', charityId: 'park', cents: 500 }); },
+    [N - 5]: () => { requestDonate(s, { kid: 'amelia', charityId: 'national-park-foundation', cents: 500 }); },
     [N - 3]: () => { requestSibling(s, { from: 'cora', to: 'amelia', cents: 300, what: 'Ice cream I bought you' }); },
     [N - 2]: () => { requestSpend(s, { kid: 'amelia', cents: 800, what: 'Glitter slime kit' }); },
     [N - 1]: () => { requestSpend(s, { kid: 'cora', cents: 300, what: 'Hair clips' }); },
@@ -435,9 +488,12 @@ export function donationCaption(d, who) {
   if (d.matchCents) bits.push((who || d.donatedBy || 'a grown-up') + ' matched ' + fmt(d.matchCents));
   return bits.join(' + ') + ' = ' + fmt((d.cents || 0) + (d.matchCents || 0)) + ' to ' + d.charityName;
 }
-export function requestDonate(s, { kid, charityId, cents }) {
+export function requestDonate(s, { kid, charityId, cents, fromBucket }) {
   const ch = (s.charities || []).find(c => String(c.id) === String(charityId)); if (!ch) err('Pick a place to give.');
   posCents(cents);
+  const from = fromBucket || 'give';
+  if (from === 'spend' || from === 'save') moveToGive(s, { kid, fromBucket: from, cents });
+  else if (from !== 'give') err('Pick Spend, Save, or Give.');
   const split = giveSplit(s, kid);
   if (cents > split.total) err('You have ' + fmt(split.total) + ' in Give.');
   const kidCents = Math.min(cents, split.fromKid), parentGiveCents = cents - kidCents;
@@ -457,17 +513,20 @@ export function decideDonate(s, did, donate, by) {
   addTx(s, { kid: d.kid, bucket: 'give', cat: 'donate', type: 'donate', cents: -d.cents, kidCents: d.kidCents, parentGiveCents: d.parentGiveCents, matchCents: d.matchCents, label: d.charityName, emoji: d.charityEmoji || '💛', note: donationCaption(d, by), by, charityId: d.charityId, donationId: d.id });
   return d;
 }
-export function upsertCharity(s, { id, name, emoji, blurb }) {
+export function upsertCharity(s, { id, name, emoji, blurb, url, cause }) {
   name = String(name || '').trim(); blurb = String(blurb || '').trim();
-  if (!name) err('Give this example a name.'); if (!blurb) err('Add a short, kid-friendly description.');
-  if (!/^example\b/i.test(name)) err('For now, names should start with “Example” — real charities come later.');
+  if (!name) err('Give this a name.'); if (!blurb) err('Add a short, kid-friendly description.');
+  if (s.settings && s.settings.charityExampleOnly && !/^example\b/i.test(name)) err('For now, names should start with “Example” — real charities come later.');
   emoji = String(emoji || '💛').trim() || '💛';
-  const flag = true;
+  const flag = /^example\b/i.test(name);
+  const extra = {};
+  if (url) extra.url = String(url).trim();
+  if (cause) extra.cause = String(cause).trim();
   if (id) {
     const c = s.charities.find(x => String(x.id) === String(id)); if (!c) err('That card is gone.');
-    Object.assign(c, { name, emoji, blurb, example: flag }); return c;
+    Object.assign(c, { name, emoji, blurb, example: flag, ...extra }); return c;
   }
-  const c = { id: 'c' + id(s), name, emoji, blurb, example: flag }; s.charities.push(c); return c;
+  const c = { id: 'c' + id(s), name, emoji, blurb, example: flag, ...extra }; s.charities.push(c); return c;
 }
 export function removeCharity(s, cid) {
   if ((s.donations || []).some(d => String(d.charityId) === String(cid) && d.status === 'pending')) err('A donation is still waiting for this one.');
@@ -475,10 +534,35 @@ export function removeCharity(s, cid) {
 }
 
 // Hydrate older saved demos
+const OLD_CHARITY = { park: 'national-park-foundation', animals: 'best-friends', books: 'donorschoose' };
 export function migrate(s) {
   if (!s || typeof s !== 'object') return s;
   s.settings = { ...defaultSettings(), ...(s.settings || {}) };
-  s.charities = Array.isArray(s.charities) && s.charities.length ? s.charities : defaultCharities();
   s.envelopes = s.envelopes || []; s.sibReqs = s.sibReqs || []; s.donations = s.donations || [];
-  s.v = 2; return s;
+  const listed = Array.isArray(s.charities) ? s.charities : [];
+  const needsSwap = !listed.length || listed.some(c => OLD_CHARITY[c.id] || (c.example && ['park', 'animals', 'books'].includes(c.id)));
+  if (needsSwap) {
+    s.charities = defaultCharities();
+    const patch = (id, setName) => {
+      const nid = OLD_CHARITY[id] || id;
+      const ch = s.charities.find(c => c.id === nid);
+      if (setName && ch) setName(ch);
+      return nid;
+    };
+    (s.donations || []).forEach(d => {
+      if (OLD_CHARITY[d.charityId]) {
+        d.charityId = patch(d.charityId, ch => { d.charityName = ch.name; d.charityEmoji = ch.emoji; });
+      }
+    });
+    (s.txs || []).forEach(t => {
+      if (t.charityId && OLD_CHARITY[t.charityId]) {
+        const ch = s.charities.find(c => c.id === OLD_CHARITY[t.charityId]);
+        t.charityId = OLD_CHARITY[t.charityId];
+        if (ch && t.cat === 'donate') { t.label = ch.name; t.emoji = ch.emoji; }
+      }
+    });
+  }
+  s.charities = (s.charities || defaultCharities()).map(enrichCharity);
+  s.settings.charityExampleOnly = false;
+  s.v = 3; return s;
 }

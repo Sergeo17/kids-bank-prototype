@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=5';
+import * as E from './engine.js?v=6';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -38,7 +38,7 @@ let S = isReal() ? profileState(profiles) : load();
 const persist = () => { if (isReal()) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 persist();
 
-const ui = { screen: dev ? 'home' : 'welcome', busy: false, dirty: false, setupApi: '', parentPick: null, kid: null, tab: 'home', parent: null, ptab: 'overview', stmt: null, pin: '', pinErr: '', more: {}, pMoney: { kid: 'cora', action: 'deposit' }, projMode: 'save', weeklySave: null };
+const ui = { screen: dev ? 'home' : 'welcome', busy: false, dirty: false, setupApi: '', parentPick: null, kid: null, tab: 'home', parent: null, ptab: 'overview', stmt: null, pin: '', pinErr: '', more: {}, pMoney: { kid: 'cora', action: 'deposit' }, projMode: 'save', weeklySave: null, charity: null };
 try { ui.setupApi = new URLSearchParams(location.search).get('api') || ''; } catch (e) {}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -280,7 +280,7 @@ function kidGive(k) {
     return `<li class="env-card"><div class="m-top"><b>🎁 ${esc(e.title)}</b><span class="amt">${fmt(left)}</span></div><small>${esc(e.occasion)} · a surprise — don't tell ${esc(S.kids[e.forKid].name)}!</small>
       ${left > 0 ? `<button class="btn primary small" data-act="askGift" data-e="${e.id}">Ask to spend this on a gift for ${esc(S.kids[e.forKid].name)}</button>` : '<small class="muted">All used up</small>'}</li>`;
   }).join('');
-  const cards = (S.charities || []).map(c => `<button class="charity-card" data-act="pickCharity" data-id="${esc(c.id)}" ${give.total <= 0 ? 'disabled' : ''}>${c.example ? '<em class="example-tag">Example charity</em>' : ''}<span class="g-ic">${c.emoji}</span><b>${esc(c.name)}</b><small>${esc(c.blurb)}</small></button>`).join('');
+  const cards = (S.charities || []).map(c => { const ch = E.enrichCharity(c) || c; return `<button class="charity-card" data-act="openCharity" data-id="${esc(ch.id)}"><span class="g-ic">${ch.emoji}</span><b>${esc(ch.name)}</b>${ch.cause ? `<em class="cause-tag">${esc(ch.cause)}</em>` : ''}<small>${esc(ch.blurb)}</small></button>`; }).join('');
   const donLi = dons.map(d => {
     const capn = E.donationCaption(d, d.donatedBy || 'a grown-up');
     if (d.status === 'pending') return `<li class="move"><div class="m-top"><b>${d.charityEmoji} ${esc(d.charityName)}</b><span class="amt">${fmt(d.cents + d.matchCents)}</span></div><small>${esc(capn)} · waiting for a grown-up to mark it donated</small></li>`;
@@ -292,16 +292,33 @@ function kidGive(k) {
   return `<section class="hero giveh"><small>💛 Give</small><div class="big">${fmt(give.total)}</div><p>You put in <b>${fmt(give.fromKid)}</b> · family put in <b>${fmt(give.fromParent)}</b> · doesn't earn interest</p></section>
   <p class="est">${matchSay}</p>
   <div class="actions"><button class="btn" data-act="toGive" data-from="spend" ${bal(k.id, 'spend') <= 0 ? 'disabled' : ''}>Move from Spend</button><button class="btn" data-act="toGive" data-from="save" ${E.movableSave(S, k.id) <= 0 ? 'disabled' : ''}>Move from Save</button></div>
-  <p class="fine">Money you move here stops earning interest. Save money can move here right away, with a confirm, because it's for giving — not for buying.</p>
+  <p class="fine">You can also give straight from Spend or Save when you pick a place — Save does not have a 14-day wait when it's for giving.</p>
   ${gifts.length ? `<section class="card"><div class="card-h"><b>🎁 Gift envelopes I'm holding</b></div><ul class="envs">${giftCards}</ul></section>` : ''}
   <section class="card"><div class="card-h"><b>Pick a place to give</b></div>
-    <p class="muted">These are <b>example</b> charities for this prototype — not real ones yet.</p>
-    <div class="charity-grid">${cards || '<p class="empty">A grown-up needs to add example charities in settings.</p>'}</div>
+    <p class="muted">Tap a card to learn what they do, then give from Spend, Save, or your Give envelope.</p>
+    <div class="charity-grid">${cards || '<p class="empty">A grown-up needs to add places to give in settings.</p>'}</div>
     <ul class="txs" style="margin-top:12px">${donLi || '<li class="empty">You haven\'t picked a donation yet</li>'}</ul>
   </section>
   <section class="card"><div class="card-h"><b>Give history</b></div>${txList(kidTxs(k.id, 'give').concat(kidTxs(k.id, 'gift')).sort((a, b) => b.day - a.day || b.id - a.id), 'give-' + k.id)}</section>`;
 }
 
+function kidCharityDetail(k) {
+  const raw = (S.charities || []).find(c => String(c.id) === String(ui.charity));
+  const ch = E.enrichCharity(raw);
+  if (!ch) return kidGive(k);
+  const impacts = (ch.impacts || []).slice(0, 4).map(t => `<li>${esc(t)}</li>`).join('');
+  const host = (() => { try { return new URL(ch.url).host.replace(/^www\./, ''); } catch (e) { return ''; } })();
+  return `<button class="back inline" data-act="backGive">‹ All places to give</button>
+    <section class="charity-hero">
+      <div class="charity-emo" aria-hidden="true">${ch.emoji}</div>
+      <h2>${esc(ch.name)}</h2>
+      ${ch.cause ? `<p class="cause-tag">${esc(ch.cause)}</p>` : ''}
+      <p class="lead">${esc(ch.blurb)}</p>
+    </section>
+    ${impacts ? `<section class="card"><div class="card-h"><b>What your money can do</b></div><ul class="impact">${impacts}</ul><p class="fine">These are things ${esc(ch.name)} publishes about its work.</p></section>` : ''}
+    <button class="btn primary wide" data-act="startDonate" data-id="${esc(ch.id)}">💛 Give</button>
+    ${ch.url ? `<p class="fine">A grown-up can read more on the official site${host ? ` (${esc(host)})` : ''}. <button type="button" class="link" data-act="openCharitySite" data-url="${esc(ch.url)}">Open site</button></p>` : ''}`;
+}
 function weeklySaveFor(k) {
   const cap = S.settings.allowanceCents;
   const v = ui.weeklySave == null ? E.allowanceSplit(S, k.id).save : ui.weeklySave;
@@ -362,7 +379,7 @@ function viewStatement(k, key) {
   const show = f => always.has(f) || cols.some(b => st[b][f]);
   const row = (l, f, cls = '') => show(f) ? `<tr class="${cls}"><th>${l}</th>${cols.map(b => `<td class="${st[b][f] < 0 ? 'neg' : ''}">${f === 'opening' || f === 'closing' ? fmt(st[b][f]) : fmtSigned(st[b][f])}</td>`).join('')}</tr>` : '';
   const endLbl = st.partial ? 'Today, ' + fmtDayShort(S.today) : fmtDayShort(st.endDay);
-  const giveCall = st.donations.length ? `<div class="interest-callout">💛 You gave <b>${fmt(st.donations.reduce((a, d) => a + d.cents, 0))}</b>${st.match ? ` and a grown-up matched <b>${fmt(st.match)}</b>, so <b>${fmt(st.given)}</b> went to example charities` : ''}.</div>` : '';
+  const giveCall = st.donations.length ? `<div class="interest-callout">💛 You gave <b>${fmt(st.donations.reduce((a, d) => a + d.cents, 0))}</b>${st.match ? ` and a grown-up matched <b>${fmt(st.match)}</b>, so <b>${fmt(st.given)}</b> went to charities` : ''}.</div>` : '';
   return `<div class="stmt-wrap"><div class="no-print stmt-bar"><button class="back inline" data-act="closeStmt">‹ All statements</button><button class="pill" data-act="print">🖨️ Print</button></div>
   <article class="stmt-paper"><header><div><b class="brand-s">🐷 ${BRAND}</b><small>Monthly statement</small></div><div class="r"><b>${E.monthLabel(key)}</b><small>${k.name}</small></div></header>
   ${st.partial ? `<p class="partial">This month isn't over yet — numbers are through ${endLbl}.</p>` : ''}
@@ -470,11 +487,11 @@ function pSettings() {
    <select name="match">${[[0,'Off — no match'],[5000,'0.5×  (they give $10, you add $5)'],[10000,'1×  (dollar for dollar)'],[20000,'2×  (they give $10, you add $20)']].map(([v,l]) => `<option value="${v}" ${s.matchBps === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    <label>Match cap per kid, per month <small>($0 = no cap)</small></label><div class="amt-in"><span>$</span><input name="mcap" inputmode="decimal" value="${((s.matchCapCents || 0) / 100).toFixed(2)}"></div>
    <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save settings</button></form></section>${isReal() ? realSettings() : ''}
-  <section class="card"><div class="card-h"><b>Example charity cards</b><button class="pill" data-act="editCharity">+ Add example</button></div>
+  <section class="card"><div class="card-h"><b>Places to give</b><button class="pill" data-act="editCharity">+ Add</button></div>
     <p class="muted">Placeholder cards only — names must start with “Example.” Real charities will be researched later.</p>
-    <ul class="charity-admin">${(S.charities || []).map(c => `<li class="env-card"><div class="m-top"><b>${c.emoji} ${esc(c.name)}</b><span><button class="link" data-act="editCharity" data-id="${esc(c.id)}">Edit</button> <button class="link" data-act="delCharity" data-id="${esc(c.id)}">Remove</button></span></div><small>${c.example ? 'Example charity · ' : ''}${esc(c.blurb)}</small></li>`).join('')}</ul>
+    <ul class="charity-admin">${(S.charities || []).map(c => { const ch = E.enrichCharity(c) || c; return `<li class="env-card"><div class="m-top"><b>${ch.emoji} ${esc(ch.name)}</b><span><button class="link" data-act="editCharity" data-id="${esc(ch.id)}">Edit</button> <button class="link" data-act="delCharity" data-id="${esc(ch.id)}">Remove</button></span></div><small>${ch.cause ? esc(ch.cause) + ' · ' : ''}${esc(ch.blurb)}${ch.url ? ` · <a href="${esc(ch.url)}" target="_blank" rel="noopener">${esc((() => { try { return new URL(ch.url).host.replace(/^www\./,''); } catch (e) { return 'Official site'; } })())}</a>` : ''}</small></li>`; }).join('')}</ul>
   </section>
-  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Spend: ${fmtPct(s.spendAprBps)} a year ÷ 12 = <b>${(s.spendAprBps / 1200).toFixed(3).replace(/0+$/, '')}% a month</b>.</li><li>Save: ${fmtPct(s.saveTeaserBps)} a month until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then ${fmtPct(s.saveAfterBps)} a month. The month that crosses the line is still paid at the bonus rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm; Give earns no interest.</li><li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li><li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>`;
+  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Spend: ${fmtPct(s.spendAprBps)} a year ÷ 12 = <b>${(s.spendAprBps / 1200).toFixed(3).replace(/0+$/, '')}% a month</b>.</li><li>Save: ${fmtPct(s.saveTeaserBps)} a month until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then ${fmtPct(s.saveAfterBps)} a month. The month that crosses the line is still paid at the bonus rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li><li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>`;
 }
 
 // ---------- sheets ----------
@@ -532,6 +549,17 @@ function settingsMenu() {
 
 // ---------- talking to the bank (real mode) ----------
 let syncState = 'ok';
+let apiFeatures = { giveFromSave: !isReal() };
+const canGiveFromSave = () => !isReal() || !!(apiFeatures && apiFeatures.giveFromSave);
+async function loadFeatures() {
+  if (!isReal() || !dev || !dev.apiUrl) { apiFeatures = { giveFromSave: true }; return; }
+  try {
+    const r = await fetch(dev.apiUrl, { cache: 'no-store', redirect: 'follow' });
+    const j = await r.json();
+    apiFeatures = (j && j.features) || {};
+  } catch (e) {}
+}
+
 function setSync(st) {
   syncState = st;
   const fail = isReal() && st === 'offline';
@@ -649,7 +677,7 @@ const forms = {
   async sibAsk(fd) { const sis = sister(ui.kid); await act('requestSibling', { to: sis.id, cents: amt(fd, 'amt'), what: String(fd.get('what') || '').trim() }); closeSheet(); toast('Asked ' + sis.name + ' 💌'); },
   async toGive(fd) { const from = fd.get('from'); await act('moveToGive', { fromBucket: from, cents: amt(fd, 'amt') }); closeSheet(); toast('Moved to Give 💛'); },
   async giftSpend(fd) { await act('requestGiftSpend', { envId: +fd.get('env'), cents: amt(fd, 'amt'), what: String(fd.get('what') || '').trim() }); closeSheet(); toast('Request sent — a grown-up will take a look 🎁'); },
-  async donate(fd) { await act('requestDonate', { charityId: fd.get('cid'), cents: amt(fd, 'amt') }); closeSheet(); toast('Asked a grown-up to donate 💛'); },
+  async donate(fd) { await act('requestDonate', { charityId: fd.get('cid'), cents: amt(fd, 'amt'), fromBucket: fd.get('from') || 'give' }); closeSheet(); toast('Asked a grown-up to donate 💛'); },
   async giftEnv(fd) { const kid = fd.get('kid'), forKid = fd.get('forKid'); await act('addGiftEnvelope', { kid, forKid, occasion: String(fd.get('occasion') || '').trim(), cents: amt(fd, 'amt') }); toast('Gift envelope added for ' + S.kids[kid].name + ' (hidden from ' + S.kids[forKid].name + ')'); },
   async addGive(fd) { await act('addToGive', { kid: fd.get('kid'), cents: amt(fd, 'amt') }); toast('Added to ' + S.kids[fd.get('kid')].name + "'s Give 💛"); },
   async setup(fd) {
@@ -675,12 +703,12 @@ const forms = {
     if (!/^\d{6,12}$/.test(a)) throw new Error('Use 6 to 12 numbers.'); if (a !== b) throw new Error('Those two don’t match.');
     await act('setPasscode', { passcode: a }); toast('Your passcode is changed 🔒');
   },
-  async charity(fd) { await act('upsertCharity', { id: fd.get('id') || undefined, name: String(fd.get('name') || '').trim(), emoji: fd.get('emoji'), blurb: String(fd.get('blurb') || '').trim() }); closeSheet(); toast('Example charity saved'); },
+  async charity(fd) { await act('upsertCharity', { id: fd.get('id') || undefined, name: String(fd.get('name') || '').trim(), emoji: fd.get('emoji'), blurb: String(fd.get('blurb') || '').trim() }); closeSheet(); toast('Saved'); },
 };
 
 // ---------- actions ----------
 const A = {
-  home() { if (isReal() && sess) { const t = sess.token; apiCall(dev.apiUrl, dev.familyCode, 'logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); refreshProfiles(); } ui.parentPick = null; ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.stmt = null; ui.pin = ''; ui.pinErr = ''; ui.tab = 'home'; ui.ptab = 'overview'; ui.more = {}; ui.projMode = 'save'; ui.weeklySave = null; },
+  home() { if (isReal() && sess) { const t = sess.token; apiCall(dev.apiUrl, dev.familyCode, 'logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); refreshProfiles(); } ui.parentPick = null; ui.charity = null; ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.stmt = null; ui.pin = ''; ui.pinErr = ''; ui.tab = 'home'; ui.ptab = 'overview'; ui.more = {}; ui.projMode = 'save'; ui.weeklySave = null; },
   pickKid(el) { ui.kid = el.dataset.k; ui.screen = 'pin'; ui.pin = ''; ui.pinErr = ''; },
   parentLogin() { ui.screen = isReal() ? 'parentWho' : 'parentCode'; ui.pin = ''; ui.pinErr = ''; },
   pickParent(el) {
@@ -697,7 +725,7 @@ const A = {
     if (max === 4 && ui.pin.length === 4 && isReal()) { render(); return realLogin(); }
     if (max === 4 && ui.pin.length === 4) { render(); setTimeout(() => { const code = ui.screen === 'pin' ? S.kids[ui.kid].pin : S.parentCode; if (ui.pin === code) { if (ui.screen === 'pin') { ui.screen = 'kid'; ui.tab = 'home'; ui.stmt = null; } else ui.screen = 'parentWho'; ui.pin = ''; } else { ui.pinErr = 'Oops, try again'; ui.pin = ''; } render(); }, 180); return true; }
   },
-  tab(el) { ui.tab = el.dataset.t; ui.stmt = null; scrollTo(0, 0); },
+  tab(el) { ui.tab = el.dataset.t; ui.stmt = null; ui.charity = null; scrollTo(0, 0); },
   ptab(el) { ui.ptab = el.dataset.t; scrollTo(0, 0); },
   more(el) { ui.more[el.dataset.k] = true; },
   async split(el) { if (ui.busy) return true; const k = S.kids[ui.kid], pct = Math.max(0, Math.min(100, k.savePct + +el.dataset.d)); if (isReal()) { k.savePct = pct; render(); } await act('setSplit', { pct }); },
@@ -718,32 +746,74 @@ const A = {
   sibAsk() { const sis = sister(ui.kid); sheet(`<div class="sheet-h"><b>💌 Ask ${esc(sis.name)} to pay you</b><button class="x" data-act="closeSheet">×</button></div><form data-form="sibAsk" class="form"><label>How much?</label>${amtField('amt', 2000)}<label>What for?</label><input name="what" maxlength="40" placeholder="Ice cream I bought you" required><p class="form-err" role="alert"></p><p class="fine">${esc(sis.name)} can accept or decline. A grown-up does not have to approve it.</p><button class="btn primary wide" type="submit">Send the ask</button></form>`); return true; },
   toGive(el) { const from = el.dataset.from, max = from === 'save' ? E.movableSave(S, ui.kid) : bal(ui.kid, from); sheet(`<div class="sheet-h"><b>💛 Move ${from === 'save' ? 'Save' : 'Spend'} → Give</b><button class="x" data-act="closeSheet">×</button></div><form data-form="toGive" class="form"><input type="hidden" name="from" value="${from}"><label>How much?</label>${amtField('amt', max)}<p class="form-err" role="alert"></p><p class="info">${from === 'save' ? 'This leaves Save right away and <b>stops earning interest</b>.' : 'This leaves Spend right away.'} Grown-ups can match money you give from your own money.</p><button class="btn primary wide" type="submit">Move to Give</button></form>`); return true; },
   askGift(el) { const env = S.envelopes.find(e => e.id === +el.dataset.e), who = S.kids[env.forKid], max = E.envBalance(S, env.id); sheet(`<div class="sheet-h"><b>🎁 Spend from ${esc(env.title)}</b><button class="x" data-act="closeSheet">×</button></div><form data-form="giftSpend" class="form"><input type="hidden" name="env" value="${env.id}"><label>How much?</label>${amtField('amt', max)}<label>What is the gift?</label><input name="what" maxlength="40" placeholder="A dinosaur book" required><p class="form-err" role="alert"></p><p class="info">A grown-up has to say yes. ${esc(who.name)} won't see this envelope.</p><button class="btn primary wide" type="submit">Ask to spend it</button></form>`); return true; },
-  pickCharity(el) {
-    const ch = S.charities.find(c => String(c.id) === String(el.dataset.id)); const give = E.giveSplit(S, ui.kid);
-    if (give.total <= 0) { toast('Move some money into Give first, or ask a grown-up to add some.', true); return true; }
-    const preview = (cents) => { const kidC = Math.min(cents, give.fromKid), par = cents - kidC, match = E.matchEstimate(S, ui.kid, kidC); return E.donationCaption({ cents, kidCents: kidC, parentGiveCents: par, matchCents: match, charityName: ch.name }, 'a grown-up'); };
-    sheet(`<div class="sheet-h"><b>${ch.emoji} ${esc(ch.name)}</b><button class="x" data-act="closeSheet">×</button></div>
-      ${ch.example ? '<p class="demo-note">Example charity — not a real organization (yet).</p>' : ''}
-      <p class="muted">${esc(ch.blurb)}</p>
-      <form data-form="donate" class="form"><input type="hidden" name="cid" value="${esc(ch.id)}"><label>How much from Give?</label>${amtField('amt', give.total)}
-      <p class="info" id="don-preview">${esc(preview(Math.min(give.total, give.fromKid || give.total)))}</p>
-      <p class="form-err" role="alert"></p><p class="fine">You have ${fmt(give.total)} in Give (you put in ${fmt(give.fromKid)}). A grown-up marks it donated after they give for real.</p>
+  openCharity(el) { ui.charity = el.dataset.id; ui.tab = 'give'; scrollTo(0, 0); },
+  backGive() { ui.charity = null; ui.tab = 'give'; scrollTo(0, 0); },
+  openCharitySite(el) { const u = el.dataset.url; if (u) window.open(u, '_blank', 'noopener'); return true; },
+  startDonate(el) {
+    const raw = (S.charities || []).find(c => String(c.id) === String(el.dataset.id || ui.charity));
+    const ch = E.enrichCharity(raw); if (!ch) return true;
+    const give = E.giveSplit(S, ui.kid);
+    const spend = bal(ui.kid, 'spend'), save = E.movableSave(S, ui.kid);
+    const directOk = canGiveFromSave();
+    const sources = [
+      ['give', '💛 Give envelope', give.total, true, 'Already set aside for giving'],
+      ['spend', '💸 Spend', spend, directOk, directOk ? 'Leaves Spend right away' : 'Needs a bank update from a grown-up'],
+      ['save', '🐷 Save', save, directOk, directOk ? 'Leaves Save right away — no 14-day wait' : 'Needs a bank update from a grown-up'],
+    ];
+    if (give.total <= 0 && spend <= 0 && save <= 0) { toast('Add some money to Spend, Save, or Give first.', true); return true; }
+    const def = sources.find(x => x[3] && x[2] > 0) || sources[0];
+    const preview = (cents, from) => {
+      const kidC = from === 'give' ? Math.min(cents, give.fromKid) : cents;
+      const par = from === 'give' ? Math.max(0, cents - kidC) : 0;
+      const match = E.matchEstimate(S, ui.kid, kidC);
+      return E.donationCaption({ cents, kidCents: kidC, parentGiveCents: par, matchCents: match, charityName: ch.name }, 'a grown-up');
+    };
+    const radios = sources.map(([id, label, max, ok]) => `<label class="src ${!ok || max <= 0 ? 'off' : ''}"><input type="radio" name="from" value="${id}" ${id === def[0] ? 'checked' : ''} ${!ok || max <= 0 ? 'disabled' : ''}><span><b>${label}</b> ${fmt(max)}</span></label>`).join('');
+    sheet(`<div class="sheet-h"><b>💛 Give to ${esc(ch.name)}</b><button class="x" data-act="closeSheet">×</button></div>
+      <form data-form="donate" class="form"><input type="hidden" name="cid" value="${esc(ch.id)}">
+      <label>Give from</label><div class="src-list">${radios}</div>
+      ${directOk ? '' : '<p class="fine">Giving straight from Spend or Save needs a grown-up to update the bank. You can still move money into Give first, then donate.</p>'}
+      <label>How much?</label><div id="don-amt">${amtField('amt', def[2])}</div>
+      <p class="info" id="don-preview">${def[2] ? esc(preview(Math.min(def[2], 500) || def[2], def[0])) : ''}</p>
+      <p class="form-err" role="alert"></p>
+      <p class="fine" id="don-note">${def[4]}. A grown-up marks it donated after they give for real. Grown-ups can match money you give from your own money.</p>
       <button class="btn primary wide" type="submit">Ask to donate</button></form>`);
-    const inp = document.querySelector('#sheet-root input[name=amt]');
-    if (inp) inp.addEventListener('input', () => { const c = E.parseCents(inp.value); const p = document.getElementById('don-preview'); if (p && c) p.textContent = preview(Math.min(c, give.total)); });
+    const form = document.querySelector('#sheet-root form[data-form=donate]');
+    let lastFrom = def[0];
+    const refresh = ev => {
+      const from = (form.querySelector('input[name=from]:checked') || {}).value || 'give';
+      const src = sources.find(x => x[0] === from) || def;
+      if (from !== lastFrom) {
+        lastFrom = from;
+        const box = document.getElementById('don-amt');
+        const prev = form.querySelector('input[name=amt]') && form.querySelector('input[name=amt]').value;
+        if (box) box.innerHTML = amtField('amt', src[2]);
+        const inp2 = form.querySelector('input[name=amt]');
+        if (inp2 && prev) inp2.value = prev;
+      }
+      const inp = form.querySelector('input[name=amt]');
+      const c = E.parseCents(inp && inp.value);
+      const p = document.getElementById('don-preview');
+      const n = document.getElementById('don-note');
+      if (p && c && c > 0) p.textContent = preview(c, from);
+      if (n) n.textContent = src[4] + '. A grown-up marks it donated after they give for real. Grown-ups can match money you give from your own money.';
+    };
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', refresh);
     return true;
   },
+  pickCharity(el) { return A.openCharity(el); },
   editCharity(el) {
-    const c = el.dataset.id ? S.charities.find(x => String(x.id) === String(el.dataset.id)) : { name: 'Example ', emoji: '💛', blurb: '' };
-    sheet(`<div class="sheet-h"><b>${c.id ? 'Edit example charity' : 'New example charity'}</b><button class="x" data-act="closeSheet">×</button></div>
+    const c = el.dataset.id ? E.enrichCharity(S.charities.find(x => String(x.id) === String(el.dataset.id))) : { name: '', emoji: '💛', blurb: '' };
+    sheet(`<div class="sheet-h"><b>${c.id ? 'Edit a place to give' : 'New place to give'}</b><button class="x" data-act="closeSheet">×</button></div>
       <form data-form="charity" class="form">${c.id ? `<input type="hidden" name="id" value="${esc(c.id)}">` : ''}
-      <label>Picture</label><div class="emojis">${['🌳','🐾','📚','💛','🌍','🏥','🎨','🥣','🧒','⭐'].map(e => `<label><input type="radio" name="emoji" value="${e}" ${e === (c.emoji || '💛') ? 'checked' : ''}><span>${e}</span></label>`).join('')}</div>
-      <label>Name <small>(must start with “Example”)</small></label><input name="name" maxlength="40" value="${esc(c.name || 'Example ')}" required>
-      <label>Kid-friendly description</label><input name="blurb" maxlength="80" value="${esc(c.blurb || '')}" placeholder="They help kids in a simple way." required>
+      <label>Picture</label><div class="emojis">${['🐾','🍋','📚','🍎','🏞️','💛','🌳','🏥','🎨','⭐'].map(e => `<label><input type="radio" name="emoji" value="${e}" ${e === (c.emoji || '💛') ? 'checked' : ''}><span>${e}</span></label>`).join('')}</div>
+      <label>Name</label><input name="name" maxlength="40" value="${esc(c.name || '')}" required>
+      <label>Kid-friendly description</label><input name="blurb" maxlength="120" value="${esc(c.blurb || '')}" placeholder="They help kids in a simple way." required>
       <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save card</button></form>`);
     return true;
   },
-  async delCharity(el) { await act('removeCharity', { id: el.dataset.id }); toast('Example card removed'); },
+  async delCharity(el) { await act('removeCharity', { id: el.dataset.id }); toast('Removed'); },
 
   pAction(el) { const f = el.closest('form'), fd = new FormData(f); ui.pMoney = { kid: fd.get('kid'), action: fd.get('action') }; },
   quickMoney(el) { ui.pMoney = { kid: el.dataset.k, action: el.dataset.a }; ui.ptab = 'money'; scrollTo(0, 0); },
@@ -814,7 +884,7 @@ function render() {
   applyEmojiOverrides();
   const app = $('#app'); const scr = ui.screen; let html;
   if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho();
-  else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell({ home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[ui.tab](k)); }
+  else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[ui.tab](k)); }
   else html = parentShell({ overview: pOverview, requests: pRequests, money: pMoney, settings: pSettings }[ui.ptab]());
   app.className = 'screen-' + scr; app.innerHTML = html;
 }
@@ -840,10 +910,10 @@ document.addEventListener('submit', e => {
   Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'setup') render(); showErr(err); });
 });
 render(); setSync('ok');
-if (isReal()) { refreshProfiles(); if (sess) refresh(true); }
+if (isReal()) { loadFeatures(); refreshProfiles(); if (sess) refresh(true); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=5').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=6').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); } };
