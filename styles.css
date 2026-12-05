@@ -224,3 +224,15 @@ html[data-theme=dark]{
 .tabs button{font-size:.65rem;padding:4px 0}
 .tabs button span{font-size:1.28rem}
 @media print{.stmt{min-width:0;font-size:11px}.stmt-scroll{overflow:visible}}
+
+/* ---------- real mode (v3) ---------- */
+.sync{position:fixed;left:10px;top:calc(6px + env(safe-area-inset-top));z-index:15;border-radius:99px;padding:5px 11px;font-size:.74rem;font-weight:800;background:var(--card);color:var(--muted);box-shadow:var(--sh);pointer-events:none;transition:opacity .3s}
+.sync.ok{opacity:.75}.sync.syncing{color:var(--ink)}.sync.offline{background:#ffe1a8;color:#6b4300;opacity:1}
+html[data-resolved=dark] .sync.offline{background:#5a3f10;color:#ffd890}
+.sync[hidden]{display:none}
+.key-ok{background:var(--pink);color:#fff;font-size:1.3rem}
+.dots.busy{opacity:.45}
+.welcome .card{max-width:480px;margin:14px auto 0;text-align:left}
+.welcome .card h3{margin:0 0 4px}
+.welcome .form input{font-size:1rem}
+@media print{.sync{display:none!important}}

@@ -2,7 +2,7 @@
   "name": "Piggy Bank",
   "short_name": "Piggy Bank",
   "description": "A pretend-money family piggy bank (demo prototype).",
-  "start_url": "./index.html?v=2",
+  "start_url": "./index.html?v=3",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
