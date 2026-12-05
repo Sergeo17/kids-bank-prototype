@@ -1,7 +1,9 @@
 import * as E from './engine.js';
 import assert from 'node:assert/strict';
+const on = s => { s.settings.choresOn = true; s.settings.giftsOn = true; return s; }; // chores/gifts are off by default (v18); the old tests need them
+const NS = (...a) => on(E.newState(...a)), SD = (...a) => { const s = E.seed(...a); return on(s); };
 const today = E.fromYMD(2026, 12, 4);
-const s = E.seed(today);
+const s = SD(today);
 assert.equal(s.today, today);
 for (const kid of s.kidOrder) {
   for (const key of E.statementMonths(s, kid)) {
@@ -24,12 +26,12 @@ const t = structuredClone(s); const before = E.balance(t, 'cora', 'save'); const
 assert.equal(ev.filter(e => e.kind === 'interest' && e.kid === 'cora' && e.bucket === 'save').length, 1);
 assert(E.balance(t, 'cora', 'save') > before);
 // teaser ends at threshold
-const u = E.newState(E.fromYMD(2026, 1, 31)); E.deposit(u, { kid: 'cora', bucket: 'save', type: 'gift', cents: 1000000, by: 'Sergio' });
+const u = NS(E.fromYMD(2026, 1, 31)); E.deposit(u, { kid: 'cora', bucket: 'save', type: 'gift', cents: 1000000, by: 'Sergio' });
 let e = E.advanceDays(u, 1); // Feb 1
 assert(e.some(x => x.kind === 'teaserEnded')); assert.equal(E.saveRateBps(u, 'cora'), 100);
 assert.equal(E.interestEarned(u, 'cora', 'save'), 50000);
 // cooling off
-const w = E.newState(E.fromYMD(2026, 3, 1)); E.deposit(w, { kid: 'cora', bucket: 'save', type: 'gift', cents: 2000, by: 'Ashley' });
+const w = NS(E.fromYMD(2026, 3, 1)); E.deposit(w, { kid: 'cora', bucket: 'save', type: 'gift', cents: 2000, by: 'Ashley' });
 const m = E.requestMove(w, { kid: 'cora', cents: 1500 }); assert.throws(() => E.requestMove(w, { kid: 'cora', cents: 600 }));
 E.advanceDays(w, 13); assert.throws(() => E.confirmMove(w, m.id)); E.advanceDays(w, 1); E.confirmMove(w, m.id);
 assert.equal(E.balance(w, 'cora', 'spend'), 1500 + 2 * 500);
@@ -76,7 +78,7 @@ for (const kid of s.kidOrder) {
 }
 // teaser rate drops after $500 lifetime in a projection
 {
-  const u = E.newState(E.fromYMD(2026, 1, 15));
+  const u = NS(E.fromYMD(2026, 1, 15));
   E.deposit(u, { kid: 'cora', bucket: 'save', type: 'gift', cents: 900000, by: 'Sergio' });
   const p = E.project(u, 'cora', { months: 12, contribute: false });
   // first month 5% of $9000 = $450, still under $500; second month 5% of 9450 = $472.50 -> lifetime crosses $500, paid at teaser; later months 1%
@@ -88,7 +90,7 @@ console.log('chart/projection tests passed');
 
 // sibling send + request
 {
-  const a = E.seed(today);
+  const a = SD(today);
   const c0 = E.balance(a, 'cora', 'spend'), m0 = E.balance(a, 'amelia', 'spend');
   E.siblingSend(a, { from: 'cora', to: 'amelia', cents: 400, note: 'for a snack' });
   assert.equal(E.balance(a, 'cora', 'spend'), c0 - 400);
@@ -104,7 +106,7 @@ console.log('chart/projection tests passed');
 
 // gift envelope: hidden from recipient, spend needs parent, not in interest base
 {
-  const a = E.newState(today);
+  const a = NS(today);
   E.deposit(a, { kid: 'cora', bucket: 'spend', type: 'chores', cents: 1000, by: 'Sergio' });
   const env = E.addGiftEnvelope(a, { kid: 'cora', forKid: 'amelia', occasion: "Amelia's birthday", cents: 2000, by: 'Sergio' });
   assert.equal(E.envBalance(a, env.id), 2000);
@@ -121,7 +123,7 @@ console.log('chart/projection tests passed');
 
 // give + match (kid money matched; parent Give funds not matched); cap; match not from kid balance
 {
-  const a = E.newState(E.fromYMD(2026, 3, 1));
+  const a = NS(E.fromYMD(2026, 3, 1));
   a.settings.matchBps = 10000; a.settings.matchCapCents = 1500; // 1x, cap $15
   E.deposit(a, { kid: 'cora', bucket: 'spend', type: 'chores', cents: 3000, by: 'Sergio' });
   E.addToGive(a, { kid: 'cora', cents: 2000, by: 'Ashley' });
@@ -155,7 +157,7 @@ console.log('chart/projection tests passed');
 
 // seed still balances + surprise isolation + pending demo items
 {
-  const a = E.seed(today);
+  const a = SD(today);
   for (const kid of a.kidOrder) {
     for (const key of E.statementMonths(a, kid)) {
       const st = E.statement(a, kid, key);
@@ -182,7 +184,7 @@ console.log('chart/projection tests passed');
 }
 
 {
-  const s = E.newState(E.fromYMD(2026, 12, 4));
+  const s = NS(E.fromYMD(2026, 12, 4));
   E.setKidEmoji(s, 'cora', '🐼');
   if (s.kids.cora.emoji !== '🐼') throw new Error('emoji not saved');
   let bad = false; try { E.setKidEmoji(s, 'cora', 'not-an-emoji'); } catch (e) { bad = true; }
@@ -191,7 +193,7 @@ console.log('chart/projection tests passed');
 }
 
 {
-  const s = E.seed(E.fromYMD(2026, 12, 4));
+  const s = SD(E.fromYMD(2026, 12, 4));
   const names = s.charities.map(c => c.id);
   if (!names.includes('best-friends') || !names.includes('st-jude') || names.length < 6 || names.includes('park')) throw new Error('real charities not seeded');
   const before = E.balance(s, 'cora', 'save');
@@ -207,7 +209,7 @@ console.log('chart/projection tests passed');
 
 // ---- chores (v16)
 {
-  const s = E.newState(E.fromYMD(2026, 12, 7)); // a Monday
+  const s = NS(E.fromYMD(2026, 12, 7)); // a Monday
   assert.equal(E.dow(s.today), 1);
   const by = 'Sergio';
   const bad = [{}, { title: 'x', cents: 0, kids: ['cora'] }, { title: 'x', cents: 1.5, kids: ['cora'] }, { title: 'x', cents: 50001, kids: ['cora'] }, { title: 'x', cents: 100, assignment: 'assigned', kids: [] }, { title: 'x', cents: 100, kids: ['zed'] }, { title: 'x', cents: 100, kids: ['cora'], bucket: 'gift' }, { title: 'x', cents: 100, kids: ['cora'], dueTime: '25:00' }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'days', days: [] } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'days', days: [7] } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'sometimes' } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'once', date: '2026-12-01' } }, { title: 'x'.repeat(61), cents: 100, kids: ['cora'] }];
@@ -246,7 +248,7 @@ console.log('chart/projection tests passed');
   console.log('chore tests passed');
 }
 { // v18 cash withdrawals + default chore payout
-  const s = E.newState(E.fromYMD(2026, 12, 5)); E.deposit(s, { kid: 'cora', bucket: 'spend', type: 'gift', cents: 2000, by: 'x' }); E.deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 3000, by: 'x' });
+  const s = NS(E.fromYMD(2026, 12, 5)); E.deposit(s, { kid: 'cora', bucket: 'spend', type: 'gift', cents: 2000, by: 'x' }); E.deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 3000, by: 'x' });
   const w = E.withdrawCash(s, { kid: 'cora', cents: 750, what: 'Slime' });
   assert.equal(E.balance(s, 'cora', 'spend'), 1250); assert.equal(E.balance(s, 'cora', 'save'), 3000); assert.equal(w.receipt.balanceAfterCents, 1250);
   assert.throws(() => E.withdrawCash(s, { kid: 'cora', cents: 1251 }), /only have/);
@@ -254,4 +256,20 @@ console.log('chart/projection tests passed');
   E.undoWithdrawal(s, w.id, 'Sergio'); E.undoWithdrawal(s, w.id, 'Sergio'); assert.equal(E.balance(s, 'cora', 'spend'), 2000);
   E.updateSettings(s, { choreDefaultCents: 150 }); const c = E.createChore(s, { title: 'Dishes', kids: ['cora'], schedule: { kind: 'daily' } }, 'Sergio'); assert.equal(c.cents, 150);
   console.log('withdrawal tests passed');
+}
+
+// ---- feature toggles (v18): chores + gifts between sisters ----
+{
+  const d = E.seed(E.fromYMD(2026, 12, 5));
+  assert.equal(E.choresOn(d), false); assert.equal(E.giftsOn(d), false); assert.ok(d.chores.length > 0, 'demo data is kept');
+  const n = d.choreItems.length; E.advanceDay(d); assert.equal(d.choreItems.length, n, 'nothing generated while off');
+  assert.throws(() => E.completeChore(d, d.choreItems[0].id, 'cora'), /turned off/);
+  assert.throws(() => E.siblingSend(d, { from: 'cora', to: 'amelia', cents: 100 }), /turned off/);
+  assert.throws(() => E.addGiftEnvelope(d, { kid: 'cora', forKid: 'amelia', occasion: 'x', cents: 100, by: 'S' }), /turned off/);
+  E.updateSettings(d, { choresOn: true, giftsOn: true });
+  E.advanceDay(d); assert.ok(d.choreItems.length >= n, 'chores come back when on');
+  E.siblingSend(d, { from: 'cora', to: 'amelia', cents: 100 });
+  const old = JSON.parse(JSON.stringify(E.seed(E.fromYMD(2026, 12, 5)))); delete old.settings.choresOn; delete old.settings.giftsOn; old.v = 5;
+  assert.equal(E.migrate(old).settings.choresOn, false);
+  console.log('feature toggle tests passed');
 }

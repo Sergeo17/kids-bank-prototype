@@ -39,6 +39,7 @@ function profileState(p) {
   p = p || { kids: [], parents: [] };
   s.kids = {}; p.kids.forEach(k => { s.kids[k.id] = { ...k, grade: '', savePct: 50 }; });
   s.kidOrder = p.kids.map(k => k.id); s.parents = p.parents; s.charities = []; s.real = true; delete s.parentCode;
+  s.settings.choresOn = !!(p.features && p.features.chores); s.settings.giftsOn = !!(p.features && p.features.gifts); // so the welcome screen knows before anyone signs in
   return s;
 }
 let S = isReal() ? profileState(profiles) : load();
@@ -299,7 +300,7 @@ function viewHome() {
   return `<main class="home"><header class="brand"><div class="logo ck" role="img" aria-label="Centsible Kids">CK</div><h1>${BRAND}</h1><p>A family bank just for you</p></header>
   <h2 class="ask">Who's banking today?</h2><div class="kid-picks">${kids}</div>
   <button class="grownups" data-act="parentLogin">🔒 Parents</button>
-  <button class="grownups" data-act="openBoard">Family board</button>
+  ${E.choresOn(S) ? '<button class="grownups" data-act="openBoard">Family board</button>' : ''}
   ${isReal() ? (kidList().length ? '' : `<p class="info">${profiles ? 'No kids yet — a parent can add them after signing in.' : 'Connecting to your family bank…'}</p>`) + '<p class="fine">Our family bank · money is tracked by Mom and Dad, not a real bank.</p>'
     : `<aside class="hint"><b>Demo hint</b><span>Cora PIN <code>1111</code> · Amelia PIN <code>2222</code> · Parent passcode <code>0000</code></span></aside>
   <p class="fine">Pretend money — no real bank. Demo data only.</p>`}</main>`;
@@ -505,8 +506,8 @@ function kidHome(k) {
   const ready = E.waitingMoves(S, k.id).filter(m => E.moveReady(S, m));
   const split = E.allowanceSplit(S, k.id), nd = E.nextAllowanceDay(S);
   const give = E.giveSplit(S, k.id);
-  const gifts = (peek ? E.giftEnvelopes(S, k.id) : E.visibleEnvelopes(S, k.id)).filter(e => e.kind === 'gift' && E.envBalance(S, e.id) > 0);
-  const hidden = peek ? (S.envelopes || []).filter(e => e.kind === 'gift' && e.forKid === k.id && e.kid !== k.id && E.envBalance(S, e.id) > 0) : [];
+  const gifts = !E.giftsOn(S) ? [] : (peek ? E.giftEnvelopes(S, k.id) : E.visibleEnvelopes(S, k.id)).filter(e => e.kind === 'gift' && E.envBalance(S, e.id) > 0);
+  const hidden = peek && E.giftsOn(S) ? (S.envelopes || []).filter(e => e.kind === 'gift' && e.forKid === k.id && e.kid !== k.id && E.envBalance(S, e.id) > 0) : [];
   const earned = E.interestEarned(S, k.id);
   const note = ready.length ? `<p class="quiet-note">${peek ? k.name + "'s wait is over — " + k.name + " can move money to Spend." : "Your wait is over — you can move money to Spend."} <button type="button" class="link" data-act="tab" data-t="save">Take a look</button></p>` : '';
   const giftCard = gifts.length ? `<button class="bucket giftb wide" data-act="tab" data-t="give"><span class="b-ic">🎁</span><span class="b-copy"><small>${esc(gifts[0].title)}</small><em>${peek ? 'a surprise ' + k.name + " is holding" : "a surprise you're holding"}</em></span><div class="num">${fmt(gifts.reduce((a, e) => a + E.envBalance(S, e.id), 0))}</div></button>` : '';
@@ -515,7 +516,7 @@ function kidHome(k) {
    <div class="split"><button class="round" data-act="split" data-d="-10" aria-label="Less to Save">−</button><div class="split-bar"><i style="width:${k.savePct}%"></i></div><button class="round" data-act="split" data-d="10" aria-label="More to Save">+</button></div>`;
   return `${peek ? '' : note}
   <section class="total" data-tour="k-total"><small>${peek ? esc(k.name) + "'s money" : 'All my money'}</small><div class="big">${fmt(sp + sv)}</div>${earned ? `<p class="quiet">includes ${fmt(earned)} interest</p>` : ''}</section>
-  ${grabsCard(k, peek)}${kidChoresCard(k, peek)}
+  ${E.choresOn(S) ? grabsCard(k, peek) + kidChoresCard(k, peek) : ''}
   <button class="bucket save wide" data-act="tab" data-t="save" data-tour="k-save"><span class="b-ic">🌱</span><span class="b-copy"><small>Save</small><em>for later</em></span><div class="num">${fmt(sv)}</div></button>
   <div class="grid2">
    <button class="bucket spend" data-act="tab" data-t="spend" data-tour="k-spend"><span class="b-ic">💸</span><small>Spend</small><div class="num">${fmt(sp)}</div><em>for things I want now</em></button>
@@ -541,7 +542,7 @@ function kidSpend(k) {
   const peek = parentPeek();
   const wds = S.requests.filter(r => r.kid === k.id && r.kind === 'withdrawal').sort((a, b) => b.id - a.id).slice(0, 6);
   const legacy = S.requests.filter(r => r.kid === k.id && r.kind !== 'gift' && r.kind !== 'withdrawal' && r.status !== 'pending').sort((a, b) => b.id - a.id).slice(0, 3);
-  const gifts = S.requests.filter(r => r.kid === k.id && r.kind === 'gift' && r.status === 'pending');
+  const gifts = !E.giftsOn(S) ? [] : S.requests.filter(r => r.kid === k.id && r.kind === 'gift' && r.status === 'pending');
   const rr = wds.map(r => wdRow(r, peek)).join('') + legacy.map(r => `<li class="req ${r.status}"><span class="tx-ic">${r.status === 'approved' ? '✅' : '↩️'}</span><div class="tx-m"><b>${esc(r.what)}</b><small>${r.status === 'approved' ? 'Paid out' : 'Not paid out'} · ${fmtDayShort(r.day)}</small></div><span class="amt">${fmt(r.cents)}</span></li>`).join('');
   const gl = gifts.map(r => `<li class="req pending"><span class="tx-ic">🎁</span><div class="tx-m"><b>${esc(r.what)}</b><small>Gift request waiting for a parent · ${fmtDayShort(r.day)}</small></div><span class="amt">${fmt(r.cents)}</span></li>`).join('');
   return `<section class="hero spend"><small>💸 Spend</small><div class="big">${fmt(sp)}</div><p class="quiet rate-line">Earning <b>${fmtPct(S.settings.spendAprBps)} a year</b>${sp > 0 && S.settings.spendAprBps ? ` · about ${cNice(E.spendInterestFor(S, sp))} this month` : ''}</p></section>
@@ -570,8 +571,8 @@ function kidSave(k) {
 function kidGive(k) {
   const give = E.giveSplit(S, k.id);
   const peek = parentPeek();
-  const gifts = (peek ? E.giftEnvelopes(S, k.id) : E.visibleEnvelopes(S, k.id)).filter(e => e.kind === 'gift');
-  const hidden = peek ? (S.envelopes || []).filter(e => e.kind === 'gift' && e.forKid === k.id && e.kid !== k.id) : [];
+  const gifts = !E.giftsOn(S) ? [] : (peek ? E.giftEnvelopes(S, k.id) : E.visibleEnvelopes(S, k.id)).filter(e => e.kind === 'gift');
+  const hidden = peek && E.giftsOn(S) ? (S.envelopes || []).filter(e => e.kind === 'gift' && e.forKid === k.id && e.kid !== k.id) : [];
   const used = E.matchUsedInMonth(S, k.id, S.today);
   const cap = S.settings.matchCapCents || 0;
   const ratio = matchLabel();
@@ -701,7 +702,7 @@ function viewStatement(k, key) {
   ${st.total.interest ? `<p class="quiet">Interest this month: ${fmt(st.total.interest)}</p>` : ''}
   ${giveCall}
   <h3>What happened</h3><ul class="txs">${st.txs.slice().reverse().map(t => txRow(t, null).replace('</small>', ' · ' + bucketWord(t) + '</small>')).join('') || '<li class="empty">Nothing this month</li>'}</ul>
-  <p class="fine">Pretend money kept in the family ledger. Gift envelopes you hold for a surprise stay off your sister's statement. Allowances and interest are posted automatically.</p></article></div>`;
+  <p class="fine">Pretend money kept in the family ledger. ${E.giftsOn(S) ? "Gift envelopes you hold for a surprise stay off your sister's statement. " : ''}Allowances and interest are posted automatically.</p></article></div>`;
 }
 
 // ---------- parent ----------
@@ -729,7 +730,7 @@ function pKidCard(k) {
   const sp = bal(k.id, 'spend'), sv = bal(k.id, 'save'), gv = E.giveSplit(S, k.id);
   const total = E.owedTotal(S, k.id);
   const earned = E.interestEarned(S, k.id);
-  const gifts = E.giftEnvelopes(S, k.id).filter(e => E.envBalance(S, e.id) > 0);
+  const gifts = !E.giftsOn(S) ? [] : E.giftEnvelopes(S, k.id).filter(e => E.envBalance(S, e.id) > 0);
   const giftLine = gifts.map(e => `🎁 ${esc(e.title)} · ${fmt(E.envBalance(S, e.id))}`).join(' · ');
   const quiet = [earned ? `includes ${fmt(earned)} interest` : '', giftLine].filter(Boolean).join(' · ');
   return `<button type="button" class="card pkid" style="--c:${k.color}" data-act="openPKid" data-k="${k.id}" aria-label="View ${esc(k.name)}'s bank"><div class="card-h"><span class="who">${avatar(k)}<span><b>${k.name}</b><small>${k.grade}</small></span></span><b class="num-s">${fmt(total)}</b></div>
@@ -737,13 +738,13 @@ function pKidCard(k) {
     ${quiet ? `<p class="quiet pkid-quiet">${quiet}</p>` : ''}</button>`;
 }
 function pendingItems(kidId) {
-  const giftPend = S.requests.filter(r => r.status === 'pending' && r.kind === 'gift' && (!kidId || r.kid === kidId)).sort((a, b) => a.id - b.id);
+  const giftPend = !E.giftsOn(S) ? [] : S.requests.filter(r => r.status === 'pending' && r.kind === 'gift' && (!kidId || r.kid === kidId)).sort((a, b) => a.id - b.id);
   const donPend = (S.donations || []).filter(d => d.status === 'pending' && (!kidId || d.kid === kidId)).sort((a, b) => a.id - b.id);
   const moves = S.moves.filter(m => m.status === 'waiting' && (!kidId || m.kid === kidId));
   const giftCard = r => { const k = S.kids[r.kid], who = S.kids[r.forKid]; const env = (S.envelopes || []).find(e => e.id === r.envId); return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants ${fmt(r.cents)} from “${esc(env ? env.title : 'Gift')}” for “${esc(r.what)}”</b><small>Gift for ${who.name} · envelope has ${fmt(E.envBalance(S, r.envId))} · ${fmtDay(r.day)}</small></div><div class="actions tight"><button class="btn primary small" data-act="decide" data-r="${r.id}" data-ok="1">Approve</button><button class="btn small" data-act="decide" data-r="${r.id}" data-ok="0">Not now</button></div></li>`; };
   const donCard = d => { const k = S.kids[d.kid]; return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants to give to ${d.charityEmoji} ${esc(d.charityName)}</b><small>${esc(E.donationCaption(d, ui.parent.name))} · you'll pay it from the Ready to donate list</small></div><div class="actions tight"><button class="btn primary small" data-act="decideDon" data-d="${d.id}" data-ok="1">Approve</button><button class="btn small" data-act="decideDon" data-d="${d.id}" data-ok="0">Cancel</button></div></li>`; };
   const moveRow = m => { const k = S.kids[m.kid]; return `<li class="tx quiet-move"><span class="tx-ic">⏳</span><div class="tx-m"><b>${k.name}: ${fmt(m.cents)} Save → Spend</b><small>${E.moveReady(S, m) ? 'Ready — waiting for ' + k.name + ' to confirm' : plural(E.moveDaysLeft(S, m), 'day') + ' left in the wait'}</small></div></li>`; };
-  const actionRows = choreApproveRows(kidId) + giftPend.map(giftCard).join('') + donPend.map(donCard).join('');
+  const actionRows = (E.choresOn(S) ? choreApproveRows(kidId) : '') + giftPend.map(giftCard).join('') + donPend.map(donCard).join('');
   const moveRows = moves.map(moveRow).join('');
   if (!actionRows && !moveRows) return cashSection(kidId);
   return cashSection(kidId) + `<section class="pending-sec"><h2 class="h2">Waiting for you</h2><ul class="txs preqs">${actionRows}${moveRows}</ul></section>`;
@@ -777,7 +778,7 @@ function cashSection(kidId) {
 }
 // ---------- chores & family board (v16) ----------
 const KITCHEN_KEY = 'centsible-kitchen-v1';
-const kitchenOn = () => { try { return localStorage.getItem(KITCHEN_KEY) === '1'; } catch (e) { return false; } };
+const kitchenOn = () => { if (!E.choresOn(S)) return false; try { return localStorage.getItem(KITCHEN_KEY) === '1'; } catch (e) { return false; } };
 const JAR_LABEL = { spend: 'Spend', save: 'Save', give: 'Give' };
 const timeLabel = tm => { if (!tm) return ''; const [h, m] = String(tm).split(':').map(Number); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM'); };
 const choreItems = () => S.choreItems || [];
@@ -933,13 +934,14 @@ const PARENT_STEPS = [
   { ptab: 'overview', title: 'Welcome to your family bank 👋', text: "A quick tour of where things are. It takes about a minute, and you can replay it any time in Settings." },
   { sel: '.parent-total', ptab: 'overview', title: "Everyone's money", text: "The total across all your kids. Tap a kid below to open their Spend, Save and Give jars, history and goals.", when: () => kidList().length },
   { sel: '.kidcards .pkid', ptab: 'overview', title: 'Each kid', text: "💸 Spend is for now, 🌱 Save grows with interest, 💛 Give is for helping others.", when: () => kidList().length },
-  { sel: '.parent-acts-card', ptab: 'overview', title: 'Adding money', text: "Deposit extra money, log chores, or add a gift envelope. “Withdraw” logs money you take out for a store or Apple Cash, and Add to Give fills a kid's Give jar.", when: () => kidList().length },
+  { sel: '.parent-acts-card', ptab: 'overview', title: 'Adding money', get text() { return 'Deposit extra money' + (E.choresOn(S) ? ', log chores' : '') + (E.giftsOn(S) ? ', or add a gift envelope' : '') + ". “Withdraw” logs money you take out for a store or Apple Cash, and Add to Give fills a kid's Give jar."; }, when: () => kidList().length },
   { sel: '[data-tour=cash]', ptab: 'overview', title: 'Cash to hand over', text: "When a kid takes cash out of Spend it leaves their balance right away, like an ATM. It shows up here. Give them the cash and tap Handed over. Tap an item to see details, or to undo it if it was a mistake.", when: () => E.cashToHandOver(S).length },
-  { sel: '[data-tour=chores]', ptab: 'overview', title: 'Chores', text: "Set up chores with a payout and a schedule, assigned to certain kids or open for anyone to grab. Kids check them off, you approve in one tap, and the money lands in their jar. Kids who team up on an open chore earn a bonus. The family board shows what's up for grabs on a kitchen iPad.", when: () => kidList().length },
+  { when: () => E.choresOn(S), sel: '[data-tour=chores]', ptab: 'overview', title: 'Chores', text: "Set up chores with a payout and a schedule, assigned to certain kids or open for anyone to grab. Kids check them off, you approve in one tap, and the money lands in their jar. Kids who team up on an open chore earn a bonus. The family board shows what's up for grabs on a kitchen iPad.", when: () => kidList().length },
   { sel: '[data-tour=ready]', ptab: 'overview', title: 'Ready to donate', text: "When a kid gives and you say yes, the gift waits here. Tap Pay out: we open the charity's page with the amount filled in. You pay there, then tell us it's done." },
   { sel: '[data-tour=rules-allow]', ptab: 'settings', title: 'Allowance', text: "Pick the weekly amount, the day and the time, for everyone or a different amount for each kid. The bank pays by itself." },
   { sel: '[data-tour=rules-interest]', ptab: 'settings', title: 'Interest', text: "Save and Spend rates are shown as a percent a year, and the bank pays one twelfth of it each month. Super interest is the exception: it is a rate per month. It is a head start: it applies until a kid has earned the amount you choose, then the regular Save rate takes over. New rates only apply going forward." },
   { sel: '[data-tour=rules-lockup]', ptab: 'settings', title: 'Save lockup', text: "Money in Save waits before it can move to Spend, then the kid decides. You choose how many days, or turn it off. Giving from Save can skip the wait.", },
+  { sel: '[data-tour=rules-features]', ptab: 'settings', title: 'Features', text: "Chores and gifts between sisters are off until you turn them on here. Nothing is deleted when a feature is off, and turning it back on brings everything back." },
   { sel: '[data-tour=charities]', ptab: 'settings', title: 'Charities', text: "Choose which places kids can give to in Money rules, and add your own here." },
   { sel: '[data-tour=grownups]', ptab: 'settings', title: 'Invite your spouse', text: "Send an invite by email, share a link, or show a QR code. They sign in with Google and see the same family bank.", when: () => isReal() },
   { sel: '[data-tour=devices]', ptab: 'settings', title: "Set up a kid's device", text: "Show a QR code on your kid's iPad or phone. After that, they log in there with their own PIN." },
@@ -954,8 +956,8 @@ const KID_STEPS = [
   { sel: '[data-tour=k-lockup]', tab: 'save', title: 'The Save wait ⏳', text: "Taking money out of Save means waiting a few days first. That helps you think: do I really want it? Then you choose.", when: () => S.settings.lockupOn !== false && S.settings.coolingDays > 0 },
   { sel: '[data-tour=k-give]', tab: 'home', title: '💛 Give', text: "Give is for helping others. You can give to a charity you care about.", when: () => S.settings.giveOn !== false },
   { sel: '[data-tour=k-charities]', tab: 'give', title: 'Pick a place to give', text: "Tap a card to learn what they do. A parent says yes and sends your gift. Then you'll see “Your gift was delivered 💛”.", when: () => S.settings.giveOn !== false },
-  { sel: '[data-tour=k-chores]', tab: 'home', title: 'Chores', text: "Do a chore, then tap the circle. A parent checks it, and you get paid!", when: () => kidChoreItems(ui.kid).length > 0 },
-  { sel: '[data-tour=k-grabs]', tab: 'home', title: 'Up for grabs', text: "Open chores anyone can do. Tap “I’ll do it” to take one, then check it off when it’s done. Or tap Join to team up with a sibling for a bonus!", when: () => (S.choreItems || []).some(i => i.open && i.status === 'todo' && !memberIds(i).includes(ui.kid)) },
+  { sel: '[data-tour=k-chores]', tab: 'home', title: 'Chores', text: "Do a chore, then tap the circle. A parent checks it, and you get paid!", when: () => E.choresOn(S) && kidChoreItems(ui.kid).length > 0 },
+  { sel: '[data-tour=k-grabs]', tab: 'home', title: 'Up for grabs', text: "Open chores anyone can do. Tap “I’ll do it” to take one, then check it off when it’s done. Or tap Join to team up with a sibling for a bonus!", when: () => E.choresOn(S) && (S.choreItems || []).some(i => i.open && i.status === 'todo' && !memberIds(i).includes(ui.kid)) },
   { sel: '[data-tour=k-allow]', tab: 'home', title: '💵 Allowance', text: "Your allowance shows up every week. You choose how much goes to Save and how much to Spend." },
   { tab: 'home', title: "That's it! 🎉", text: "Tap the ❓ at the top any time to see this again." },
 ];
@@ -1059,15 +1061,15 @@ function pOverview() {
   return `<section class="total parent-total"><small>Together</small><div class="big">${fmt(owed)}</div></section>
   <div class="kidcards">${cards}</div>
   ${pendingItems()}
-  ${choresCard()}
+  ${E.choresOn(S) ? choresCard() : ''}
   ${readyCard()}
-  <section class="card parent-acts-card"><div class="actions parent-acts"><button class="btn" data-act="openDeposit">💵 Deposit</button><button class="btn" data-act="openChores">🧹 Log chore</button><button class="btn" data-act="openGiftEnv">🎁 Gift envelope</button></div>
+  <section class="card parent-acts-card"><div class="actions parent-acts"><button class="btn" data-act="openDeposit">💵 Deposit</button>${E.choresOn(S) ? '<button class="btn" data-act="openChores">🧹 Log chore</button>' : ''}${E.giftsOn(S) ? '<button class="btn" data-act="openGiftEnv">🎁 Gift envelope</button>' : ''}</div>
     <p class="fine acts-more"><button type="button" class="link" data-act="openWithdraw">Withdraw</button> · <button type="button" class="link" data-act="openAddGive">Add to Give</button></p></section>
   <section class="card"><div class="card-h"><b>Latest</b></div><ul class="txs">${feed.slice(0, ui.more.pfeed ? 40 : 8).map(t => txRow(t, x => S.kids[t.kid].name + (x.by && x.by !== S.kids[t.kid].name ? ' · ' + x.by : ''))).join('')}</ul>${!ui.more.pfeed ? '<button class="link" data-act="more" data-k="pfeed">Show more</button>' : ''}</section>`;
 }
 function pKidTools(k) {
   return `<section class="card parent-acts-card pkid-tools">
-    <div class="actions parent-acts"><button class="btn" data-act="openDeposit">💵 Deposit</button><button class="btn" data-act="openChores">🧹 Log chore</button><button class="btn" data-act="openGiftEnv">🎁 Gift envelope</button></div>
+    <div class="actions parent-acts"><button class="btn" data-act="openDeposit">💵 Deposit</button>${E.choresOn(S) ? '<button class="btn" data-act="openChores">🧹 Log chore</button>' : ''}${E.giftsOn(S) ? '<button class="btn" data-act="openGiftEnv">🎁 Gift envelope</button>' : ''}</div>
     <p class="fine acts-more"><button type="button" class="link" data-act="openWithdraw">Withdraw</button> · <button type="button" class="link" data-act="openAddGive">Add to Give</button></p></section>
     ${pendingItems(k.id)}`;
 }
@@ -1158,12 +1160,12 @@ function deviceSettingsCard() {
     return `<section class="card"><div class="card-h"><b>This device</b></div>
       <p class="muted">${deviceLine()}</p>
       <p class="today">Status: <b>${esc(st)}</b></p>
-      ${kitchenRow()}
+      ${E.choresOn(S) ? kitchenRow() : ''}
       <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
       <button class="btn danger wide" data-act="forgetAsk">Forget this device</button></section>`;
   }
   return `<section class="card"><div class="card-h"><b>Demo</b></div>
-    ${kitchenRow()}
+    ${E.choresOn(S) ? kitchenRow() : ''}
     <p class="demo-note">Demo only — these buttons speed up time so you can try allowance and interest.</p>
     <p class="today">Pretend today: <b>${fmtDayLong(S.today)}</b></p>
     <div class="actions"><button class="btn primary" data-act="ff" data-n="week">⏩ Fast-forward 1 week</button><button class="btn primary" data-act="ff" data-n="month">⏭️ Fast-forward 1 month</button></div>
@@ -1223,7 +1225,11 @@ function rulesCards() {
   // Chores
   const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 100;
   const chores = rcard('chores', '#1c5e66', '🧹', 'Chores', `New chores pay <b>${fmt(def)}</b>`, s.teamBonusOn !== false ? `Teamwork bonus: <b>+${tp}%</b> when kids share an open chore. The total is split evenly.` : 'Teamwork bonus is off.', '', s.teamBonusOn !== false ? `A ${fmt(def)} chore done together pays ${fmt(E.chorePayout({ settings: { teamBonusOn: true, teamBonusPct: tp } }, def, 2).total)} in all.` : '', 'rules-chores');
-  return allowance + interest + lockup + giving + chores;
+  const featRow = (key, ic, name, desc, on) => `<div class="feat-row"><div class="feat-t"><b>${ic} ${name}</b><small>${desc}</small></div><label class="switch"><input type="checkbox" data-act="featureToggle" data-k="${key}" ${on ? 'checked' : ''} aria-label="${name}"><span class="knob"></span><span class="sw-l">${on ? 'On' : 'Off'}</span></label></div>`;
+  const features = `<section class="rc" style="--ac:#6c5ce7" data-tour="rules-features" data-g="features"><div class="rc-h"><span class="rc-ic" aria-hidden="true">🧩</span><b>Features</b></div>
+    <p class="rc-sub">Turn on what your family wants to use. Nothing is deleted when something is off, and turning it back on brings everything back.</p>
+    ${featRow('choresOn', '🧹', 'Chores', 'Jobs kids check off for pay, plus the family board and the shared iPad mode.', E.choresOn(S))}${featRow('giftsOn', '🎁', 'Gifts between sisters', 'Gift envelopes and sending money to a sister.', E.giftsOn(S))}</section>`;
+  return allowance + interest + lockup + giving + (E.choresOn(S) ? chores : '') + features;
 }
 // ----- compact controls for the Edit sheets (v18). A hidden input holds each value, so forms still read with FormData. -----
 const fld = (label, hint, ctl, wide) => `<div class="fld${wide ? ' wide' : ''}"><label><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</label><div class="fld-c">${ctl}</div></div>`;
@@ -1372,7 +1378,7 @@ function pSettings() {
   <div class="set-stack">${devices}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>
   <h2 class="h2">Look &amp; help</h2>
   <div class="set-stack">${themeBlockCard()}${tourCard()}
-  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Save and Spend rates are a percent <b>a year</b>; the bank pays one twelfth of it each month. Super interest is the exception: a percent <b>a month</b>.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: ${moRate(s.saveTeaserBps)} (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li><li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li><li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>
+  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Save and Spend rates are a percent <b>a year</b>; the bank pays one twelfth of it each month. Super interest is the exception: a percent <b>a month</b>.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: ${moRate(s.saveTeaserBps)} (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li>${E.giftsOn(S) ? '<li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li>' : ''}<li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>
   <p class="legal-links in-set"><a href="privacy.html">Privacy</a><span aria-hidden="true">·</span><a href="terms.html">Terms</a><span aria-hidden="true">·</span><span>Centsible Kids v${APP_VERSION}</span></p></div>`;
 }
 
@@ -1529,7 +1535,7 @@ async function refreshProfiles() {
   if (!isReal() || !dev.deviceToken) return;
   try {
     const res = await apiCall('deviceProfiles', { args: { deviceToken: dev.deviceToken } });
-    profiles = res.profiles; ui.familyName = res.familyName || ''; setJSON(PROFILES_KEY, { ...profiles, familyName: ui.familyName });
+    profiles = { ...res.profiles, features: res.features || {} }; ui.familyName = res.familyName || ''; setJSON(PROFILES_KEY, { ...profiles, familyName: ui.familyName });
     if (!sess) { S = profileState(profiles); safeRender(); }
     if (syncState === 'offline') setSync('ok');
   } catch (e) { if (e.code === 'device') { handleErr(e); render(); } else if (e.code === 'offline') setSync('offline'); }
@@ -1684,7 +1690,11 @@ const A = {
   async choreUndo(el) { await act('uncompleteChore', { itemId: el.dataset.i }); },
   async choreApprove(el) { const r = await act('approveChore', { itemId: el.dataset.i, cents: +el.dataset.c }); toast('Approved · paid ' + fmt(+el.dataset.c) + ' ✓'); if (ui.screen === 'board') await loadBoard(); },
   choreNo(el) { sheet(`<div class="sheet-h"><b>Not quite</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><form data-form="choreNote" class="form"><input type="hidden" name="item" value="${esc(el.dataset.i)}"><label>Tell them what to fix <small>(optional)</small></label><input name="note" maxlength="140" placeholder="Under the pillows too"><p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Send back</button></form>`); return true; },
-  openBoard() { ui.screen = 'board'; ui.boardMode = !parentIn(); ui.board = null; ui.boardErr = ''; loadBoard(); scrollTo(0, 0); },
+  featureToggle(el) {
+    const key = el.dataset.k, on = el.checked, name = key === 'choresOn' ? 'Chores' : 'Gifts between sisters';
+    return act('updateSettings', { patch: { [key]: on } }).then(() => { toast(name + (on ? ' are on. Kids and parents can see them now.' : ' are off. Everything is hidden, nothing was deleted.')); });
+  },
+  openBoard() { if (!E.choresOn(S)) return; ui.screen = 'board'; ui.boardMode = !parentIn(); ui.board = null; ui.boardErr = ''; loadBoard(); scrollTo(0, 0); },
   closeBoard() { if (parentIn()) { ui.screen = 'parent'; ui.ptab = 'overview'; } else { ui.boardMode = false; ui.screen = 'home'; } scrollTo(0, 0); },
   boardKid(el) { if (parentIn()) return true; ui.boardMode = true; A.pickKid(el); },
   toggleKitchen(el) { try { localStorage.setItem(KITCHEN_KEY, el.checked ? '1' : '0'); } catch (e) {} toast(el.checked ? 'This iPad opens the family board first' : 'Back to the normal start screen'); },
@@ -2141,7 +2151,16 @@ async function tryPairFromUrl() {
   catch (err) { handleErr(err); persist(); render(); }
 }
 
+/** Remember the family's feature switches on this device so the welcome screen can hide things before sign-in. */
+function syncFeatures() {
+  if (!isReal() || !S || !S.settings || !profiles || S.role === undefined) return;
+  const f = { chores: S.settings.choresOn === true, gifts: S.settings.giftsOn === true }, o = profiles.features || {};
+  if (o.chores !== f.chores || o.gifts !== f.gifts) { profiles.features = f; setJSON(PROFILES_KEY, { ...profiles, familyName: ui.familyName }); }
+}
 function render() {
+  syncFeatures();
+  if (ui.ptab === 'chores' && !E.choresOn(S)) ui.ptab = 'overview';
+  if (ui.screen === 'board' && !E.choresOn(S)) { ui.screen = 'home'; ui.boardMode = false; ui.board = null; }
   applyEmojiOverrides();
   if (!isReal() && S.chores) E.spawnChores(S);
   const app = $('#app'); const scr = ui.screen; let html;
@@ -2164,7 +2183,7 @@ document.addEventListener('click', e => {
   if (r && typeof r.then === 'function') { r.then(skip => { persist(); if (skip !== true) render(); }, err => { handleErr(err); persist(); render(); }); return; }
   persist(); if (r !== true) render();
 });
-document.addEventListener('change', e => { if (e.target.matches('input[data-act=toggleKitchen]')) { A.toggleKitchen(e.target); render(); return; } if (e.target.matches('form[data-form=chore] input[name=assignment]')) { const f = e.target.form, o = e.target.value === 'open'; f.querySelector('.who-assigned').classList.toggle('hide', o); f.querySelector('.who-open').classList.toggle('hide', !o); return; } if (e.target.matches('form[data-form=chore] select[name=kind]')) { const f = e.target.form, k = e.target.value; f.querySelector('.kind-days').classList.toggle('hide', k !== 'days'); f.querySelector('.kind-once').classList.toggle('hide', k !== 'once'); return; } const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]'); if (rf) rf.dispatchEvent(new Event('input', { bubbles: true })); if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
+document.addEventListener('change', e => { if (e.target.matches('input[data-act=featureToggle]')) { let r; try { r = A.featureToggle(e.target); } catch (err) { handleErr(err); render(); return; } r.then(() => { persist(); render(); }, err => { handleErr(err); persist(); render(); }); return; } if (e.target.matches('input[data-act=toggleKitchen]')) { A.toggleKitchen(e.target); render(); return; } if (e.target.matches('form[data-form=chore] input[name=assignment]')) { const f = e.target.form, o = e.target.value === 'open'; f.querySelector('.who-assigned').classList.toggle('hide', o); f.querySelector('.who-open').classList.toggle('hide', !o); return; } if (e.target.matches('form[data-form=chore] select[name=kind]')) { const f = e.target.form, k = e.target.value; f.querySelector('.kind-days').classList.toggle('hide', k !== 'days'); f.querySelector('.kind-once').classList.toggle('hide', k !== 'once'); return; } const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]'); if (rf) rf.dispatchEvent(new Event('input', { bubbles: true })); if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
 document.addEventListener('input', e => {
   if (e.target && e.target.id === 'pin-type') { onPinInput(e); return; }
   { const fe = e.target && e.target.closest && e.target.closest('form[data-form]'); const er = fe && fe.querySelector('.form-err'); if (er && er.textContent) er.textContent = ''; }
