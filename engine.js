@@ -95,7 +95,7 @@ export const enrichCharity = (c) => {
 };
 export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
   // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
-  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50 });
+  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 100 });
 
 export function newState(today) {
   return {
@@ -152,14 +152,61 @@ export function withdraw(s, { kid, bucket, type, cents, note = '', by }) {
   return addTx(s, { kid, bucket, cat: 'spend', type, cents: -cents, label: t.label, emoji: t.emoji, note, by });
 }
 
-// ---- Spend requests -----------------------------------------------------
-export function requestSpend(s, { kid, cents, what }) {
-  posCents(cents); what = String(what || '').trim(); if (!what) err('Tell us what it is for.');
-  if (cents > balance(s, kid, 'spend')) err('You only have ' + fmt(balance(s, kid, 'spend')) + ' in Spend.');
-  const r = { id: id(s), kid, cents, what, day: s.today, status: 'pending' }; s.requests.push(r); return r;
+// ---- Cash withdrawals from Spend (v18) ------------------------------------------
+// Taking money out of Spend is a bank withdrawal, like an ATM: the money leaves Spend at once and a parent hands over the cash.
+// Statuses: out (cash still to hand over) -> handed, or undone (refunded after a mistake).
+// Legacy 'spend requests' (pending/approved/declined) are kept readable; any still pending are converted by settleLegacySpend.
+export const WITHDRAWAL_STATUS_LABEL = { out: 'Cash to pick up', handed: 'Handed over', undone: 'Undone' };
+export function withdrawCash(s, { kid, cents, what = '' }) {
+  if (!s.kids[kid]) err('Pick who is taking money out.');
+  posCents(cents); what = String(what || '').trim().slice(0, 40);
+  const bal = balance(s, kid, 'spend');
+  if (cents > bal) err('You only have ' + fmt(bal) + ' in Spend.');
+  const rid = id(s);
+  const tx = addTx(s, { kid, bucket: 'spend', cat: 'spend', type: 'withdrawal', cents: -cents, label: what || 'Cash withdrawal', emoji: '🏧', note: what ? 'Cash withdrawal' : '', by: kidName(s, kid), reqId: rid });
+  const r = { id: rid, kind: 'withdrawal', kid, cents, what, day: s.today, status: 'out', txId: tx.id };
+  s.requests.push(r);
+  return { ...r, receipt: withdrawalReceipt(s, r) };
+}
+export const withdrawals = (s, kid) => s.requests.filter(r => r.kind === 'withdrawal' && (!kid || r.kid === kid));
+export const cashToHandOver = (s, kid) => withdrawals(s, kid).filter(r => r.status === 'out');
+export function withdrawalReceipt(s, r) {
+  return { id: r.id, kid: r.kid, name: kidName(s, r.kid), cents: r.cents, what: r.what || '', day: r.day, status: r.status, balanceAfterCents: balance(s, r.kid, 'spend') };
+}
+const findWithdrawal = (s, rid) => { const r = s.requests.find(x => x.id === rid && x.kind === 'withdrawal'); if (!r) err('That withdrawal was not found.'); return r; };
+/** A parent has handed over the cash. Safe to tap twice. */
+export function handOver(s, rid, by) {
+  const r = findWithdrawal(s, rid);
+  if (r.status === 'handed') return r;
+  if (r.status !== 'out') err('That withdrawal was undone.');
+  r.status = 'handed'; r.decidedBy = by; r.decidedDay = s.today; return r;
+}
+/** For mistakes: put the money back in Spend. Safe to tap twice. */
+export function undoWithdrawal(s, rid, by, note = '') {
+  const r = findWithdrawal(s, rid);
+  if (r.status === 'undone') return r;
+  addTx(s, { kid: r.kid, bucket: 'spend', cat: 'spend', type: 'withdrawal-undo', cents: r.cents, label: 'Withdrawal undone', emoji: '↩️', note: (r.what ? r.what + ' · ' : '') + 'Put back by ' + by, by, reqId: r.id });
+  r.status = 'undone'; r.decidedBy = by; r.decidedDay = s.today; r.note = String(note || ''); return r;
+}
+/** Old API/iOS name: now takes the money out right away. */
+export function requestSpend(s, a) { return withdrawCash(s, a); }
+/** Spend requests that were still waiting when v18 arrived become withdrawals to hand over (or are closed if the money is gone). */
+export function settleLegacySpend(s) {
+  let n = 0;
+  for (const r of s.requests) {
+    if (r.kind === 'gift' || r.kind === 'withdrawal' || r.status !== 'pending') continue;
+    r.kind = 'withdrawal'; n++;
+    if (r.cents <= balance(s, r.kid, 'spend')) {
+      const tx = addTx(s, { kid: r.kid, bucket: 'spend', cat: 'spend', type: 'withdrawal', cents: -r.cents, label: r.what || 'Cash withdrawal', emoji: '🏧', note: 'Cash withdrawal', by: kidName(s, r.kid), reqId: r.id });
+      r.status = 'out'; r.txId = tx.id;
+    } else { r.status = 'undone'; r.note = 'Not enough in Spend'; r.decidedBy = 'Bank'; r.decidedDay = s.today; }
+  }
+  return n;
 }
 export function decideRequest(s, rid, approve, by, note = '') {
-  const r = s.requests.find(x => x.id === rid); if (!r || r.status !== 'pending') err('That request was already answered.');
+  const r = s.requests.find(x => x.id === rid);
+  if (r && r.kind === 'withdrawal') return approve ? handOver(s, rid, by) : undoWithdrawal(s, rid, by, note); // old callers
+  if (!r || r.status !== 'pending') err('That request was already answered.');
   if (approve) {
     if (r.kind === 'gift') {
       if (r.cents > envBalance(s, r.envId)) err('Not enough left in that gift envelope (' + fmt(envBalance(s, r.envId)) + ').');
@@ -215,7 +262,7 @@ export function setKidEmoji(s, kid, emoji) {
 export const allowanceSplit = (s, kid) => { const a = allowanceFor(s, kid); const save = roundDiv(a * s.kids[kid].savePct, 100); return { save, spend: a - save }; };
 export const nextAllowanceDay = s => { let d = s.today + 1; while (dow(d) !== s.settings.allowanceDow) d++; return d; };
 
-export const SETTING_LIMITS = { allowanceCents: [0, 50000], allowanceDow: [0, 6], allowanceHour: [0, 23], spendAprBps: [0, 3000], saveTeaserBps: [0, 2000], saveAfterBps: [0, 2000], teaserCapCents: [0, 10000000], coolingDays: [0, 90], matchBps: [0, 20000], matchCapCents: [0, 1000000], teamBonusPct: [0, 100] };
+export const SETTING_LIMITS = { allowanceCents: [0, 50000], allowanceDow: [0, 6], allowanceHour: [0, 23], spendAprBps: [0, 3000], saveTeaserBps: [0, 2000], saveAfterBps: [0, 2000], teaserCapCents: [0, 10000000], coolingDays: [0, 90], matchBps: [0, 20000], matchCapCents: [0, 1000000], teamBonusPct: [0, 100], choreDefaultCents: [1, 50000] };
 export function validateSettings(n, kids) {
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     if (!Number.isInteger(n[k]) || n[k] < lo || n[k] > hi) err('Check “' + k + '”: it should be a whole number from ' + lo + ' to ' + hi + '.');
@@ -326,16 +373,16 @@ export function seed(today) {
   const ev = {
     0: () => { deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 2000, note: 'Birthday money', by: 'Ashley' }); deposit(s, { kid: 'amelia', bucket: 'save', type: 'gift', cents: 6000, note: 'Birthday money', by: 'Sergio' }); deposit(s, { kid: 'amelia', bucket: 'spend', type: 'iou', cents: 1500, note: 'Lemonade stand cleanup', by: 'Sergio' });
       addGoal(s, { kid: 'cora', name: 'Unicorn castle', cents: 20000, emoji: '🦄' }); addGoal(s, { kid: 'amelia', name: 'Switch game', cents: 25000, emoji: '🎮' }); },
-    14: () => { const r = requestSpend(s, { kid: 'amelia', cents: 800, what: 'Slime' }); s.today += 1; decideRequest(s, r.id, true, 'Ashley'); s.today -= 1; },
+    14: () => { const r = withdrawCash(s, { kid: 'amelia', cents: 800, what: 'Slime' }); s.today += 1; handOver(s, r.id, 'Ashley'); s.today -= 1; },
     20: () => deposit(s, { kid: 'amelia', bucket: 'spend', type: 'chores', cents: 500, note: 'Raked the yard', by: 'Sergio' }),
-    28: () => { const r = requestSpend(s, { kid: 'cora', cents: 400, what: 'Sticker book' }); decideRequest(s, r.id, true, 'Sergio'); },
+    28: () => { const r = withdrawCash(s, { kid: 'cora', cents: 400, what: 'Sticker book' }); handOver(s, r.id, 'Sergio'); },
     33: () => deposit(s, { kid: 'cora', bucket: 'spend', type: 'chores', cents: 300, note: 'Fed the dog all week', by: 'Ashley' }),
     40: () => { requestMove(s, { kid: 'amelia', cents: 1500 }); },
     55: () => { const m = s.moves.find(x => x.kid === 'amelia' && x.status === 'waiting'); confirmMove(s, m.id); },
     58: () => deposit(s, { kid: 'amelia', bucket: 'spend', type: 'iou', cents: 1200, note: 'Pizza night IOU', by: 'Sergio' }),
-    64: () => { const r = requestSpend(s, { kid: 'amelia', cents: 1200, what: 'Chapter book' }); decideRequest(s, r.id, true, 'Sergio'); },
+    64: () => { const r = withdrawCash(s, { kid: 'amelia', cents: 1200, what: 'Chapter book' }); handOver(s, r.id, 'Sergio'); },
     75: () => deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 1000, note: 'From Grandma', by: 'Ashley' }),
-    84: () => { const r = requestSpend(s, { kid: 'cora', cents: 350, what: 'Ice cream' }); decideRequest(s, r.id, false, 'Ashley', 'Let\'s wait until after dinner!'); },
+    84: () => { const r = withdrawCash(s, { kid: 'cora', cents: 350, what: 'Ice cream' }); handOver(s, r.id, 'Ashley'); },
     90: () => { withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'store', cents: 1000, note: 'Art supplies', by: 'Ashley' }); addGoal(s, { kid: 'amelia', name: 'Art kit', cents: 3500, emoji: '🎨' }); },
     100: () => spendToSave(s, { kid: 'cora', cents: 300 }),
     104: () => withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'apple', cents: 500, note: 'Sent to Apple Cash (logged by hand)', by: 'Sergio' }),
@@ -349,8 +396,8 @@ export function seed(today) {
     [N - 9]: () => { requestMove(s, { kid: 'amelia', cents: 1000 }); },
     [N - 5]: () => { requestDonate(s, { kid: 'amelia', charityId: 'national-park-foundation', cents: 500 }); },
     [N - 3]: () => { requestSibling(s, { from: 'cora', to: 'amelia', cents: 300, what: 'Ice cream I bought you' }); },
-    [N - 2]: () => { requestSpend(s, { kid: 'amelia', cents: 800, what: 'Glitter slime kit' }); },
-    [N - 1]: () => { requestSpend(s, { kid: 'cora', cents: 300, what: 'Hair clips' }); },
+    [N - 2]: () => { withdrawCash(s, { kid: 'amelia', cents: 800, what: 'Glitter slime kit' }); },
+    [N - 1]: () => { withdrawCash(s, { kid: 'cora', cents: 300, what: 'Hair clips' }); },
   };
   for (let i = 0; i < N; i++) { ev[i]?.(); advanceDay(s); }
   ev[N]?.();
@@ -392,7 +439,7 @@ export function moneySources(s, kid) {
     if (t.cat === 'interest' && t.cents > 0) interest += t.cents;
     else if (t.cat === 'deposit' && t.type === 'allowance' && t.cents > 0) allowance += t.cents;
     else if (t.cat === 'deposit' && t.cents > 0) extras += t.cents;
-    else if (t.cat === 'spend' && t.cents < 0) spent += -t.cents;
+    else if (t.cat === 'spend') spent += -t.cents; // a withdrawal that was undone nets out
     else if (t.cat === 'sibling' && t.cents > 0) fromSis += t.cents;
     else if (t.cat === 'sibling' && t.cents < 0) toSis += -t.cents;
     else if (t.cat === 'transfer' && t.type === 'give' && t.cents < 0) toGive += -t.cents;
@@ -662,7 +709,7 @@ function cleanChore(s, a, base) {
   const o = { ...(base || {}) };
   if (!base || a.title !== undefined) { const v = String(a.title ?? '').trim(); if (!v) err('Give the chore a name.'); if (v.length > CHORE_LIMITS.titleMax) err('Use a shorter chore name (' + CHORE_LIMITS.titleMax + ' letters or fewer).'); o.title = v; }
   if (!base || a.notes !== undefined) { const v = String(a.notes ?? '').trim(); if (v.length > CHORE_LIMITS.notesMax) err('Notes can be up to ' + CHORE_LIMITS.notesMax + ' letters.'); o.notes = v; }
-  if (!base || a.cents !== undefined) { const v = !base && (a.cents === undefined || a.cents === null || a.cents === '') ? CHORE_DEFAULT_CENTS : a.cents; if (!Number.isInteger(v) || v <= 0) err('Enter a payout bigger than $0.'); if (v > CHORE_LIMITS.maxCents) err('A chore can pay up to ' + fmt(CHORE_LIMITS.maxCents) + '.'); o.cents = v; }
+  if (!base || a.cents !== undefined) { const v = !base && (a.cents === undefined || a.cents === null || a.cents === '') ? (Number.isInteger(s.settings.choreDefaultCents) ? s.settings.choreDefaultCents : CHORE_DEFAULT_CENTS) : a.cents; if (!Number.isInteger(v) || v <= 0) err('Enter a payout bigger than $0.'); if (v > CHORE_LIMITS.maxCents) err('A chore can pay up to ' + fmt(CHORE_LIMITS.maxCents) + '.'); o.cents = v; }
   if (!base || a.bucket !== undefined) { const v = a.bucket === undefined ? 'spend' : a.bucket; if (!CHORE_BUCKETS.includes(v)) err('Pick Spend, Save or Give.'); if (v === 'give' && s.settings.giveOn === false) err('The Give jar is turned off.'); o.bucket = v; }
   if (!base || a.kids !== undefined || a.assignment !== undefined) {
     const emptyKids = Array.isArray(a.kids) && a.kids.length === 0;
@@ -886,5 +933,6 @@ export function migrate(s) {
   }
   s.charities = (s.charities || defaultCharities()).map(enrichCharity);
   s.settings.charityExampleOnly = false;
+  settleLegacySpend(s);
   s.v = 4; return s;
 }

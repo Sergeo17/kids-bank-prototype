@@ -244,3 +244,13 @@ console.log('chart/projection tests passed');
   assert.throws(() => E.updateChore(s, w.id, { cents: 5 }), /retired/);
   console.log('chore tests passed');
 }
+{ // v18 cash withdrawals + default chore payout
+  const s = E.newState(E.fromYMD(2026, 12, 5)); E.deposit(s, { kid: 'cora', bucket: 'spend', type: 'gift', cents: 2000, by: 'x' }); E.deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 3000, by: 'x' });
+  const w = E.withdrawCash(s, { kid: 'cora', cents: 750, what: 'Slime' });
+  assert.equal(E.balance(s, 'cora', 'spend'), 1250); assert.equal(E.balance(s, 'cora', 'save'), 3000); assert.equal(w.receipt.balanceAfterCents, 1250);
+  assert.throws(() => E.withdrawCash(s, { kid: 'cora', cents: 1251 }), /only have/);
+  E.handOver(s, w.id, 'Sergio'); E.handOver(s, w.id, 'Sergio'); assert.equal(E.cashToHandOver(s).length, 0);
+  E.undoWithdrawal(s, w.id, 'Sergio'); E.undoWithdrawal(s, w.id, 'Sergio'); assert.equal(E.balance(s, 'cora', 'spend'), 2000);
+  E.updateSettings(s, { choreDefaultCents: 150 }); const c = E.createChore(s, { title: 'Dishes', kids: ['cora'], schedule: { kind: 'daily' } }, 'Sergio'); assert.equal(c.cents, 150);
+  console.log('withdrawal tests passed');
+}

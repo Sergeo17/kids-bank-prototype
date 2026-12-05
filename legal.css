@@ -1,0 +1,17 @@
+:root{--ink:#18282b;--muted:#5d7074;--teal:#1c5e66;--teal-d:#124650;--line:#e0e7e6;--bg:#f5f7f6;--card:#fff;--gold:#e8b95a}
+@media(prefers-color-scheme:dark){:root{--ink:#e7f0f0;--muted:#9bb0b3;--teal:#6cc0c8;--teal-d:#a6dde2;--line:#2a3d41;--bg:#0e1819;--card:#142225}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 ui-rounded,"SF Pro Rounded","Nunito","Avenir Next",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) 18px 60px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.logo{width:48px;height:48px;border-radius:12px;background:linear-gradient(180deg,#1c5e66,#114048);color:#f6f4ee;font:600 19px/1 system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding-bottom:7px;position:relative;flex:none}
+.logo::after{content:'';position:absolute;left:50%;bottom:10px;width:16px;height:2px;border-radius:2px;background:var(--gold);transform:translateX(-50%)}
+header b{font-size:1.1rem;color:var(--teal-d)}header a.back{margin-left:auto;color:var(--teal);font-weight:700;text-decoration:none}
+article{background:var(--card);border-radius:20px;padding:24px 22px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(20,60,66,.06)}
+h1{margin:0 0 4px;font-size:1.7rem;letter-spacing:-.02em;color:var(--teal-d)}
+.updated{color:var(--muted);font-size:.88rem;margin:0 0 18px}
+h2{font-size:1.1rem;margin:24px 0 6px;color:var(--teal-d)}
+p,li{margin:.4rem 0}ul{padding-left:1.2rem}
+a{color:var(--teal)}
+.tldr{background:rgba(28,94,102,.08);border-left:4px solid var(--teal);border-radius:10px;padding:10px 14px;margin:0 0 6px}
+footer{text-align:center;color:var(--muted);font-size:.85rem;margin-top:18px}footer a{margin:0 6px}

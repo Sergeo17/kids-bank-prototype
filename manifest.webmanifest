@@ -2,7 +2,7 @@
   "name": "Centsible Kids",
   "short_name": "Centsible Kids",
   "description": "A family bank for allowance, saving and giving.",
-  "start_url": "./index.html?v=17",
+  "start_url": "./index.html?v=18",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

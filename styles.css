@@ -486,3 +486,72 @@ button.grab-card:active{transform:scale(.98)}
 html[data-resolved=dark] .grab-cta{color:#04222a}
 .board-kid{box-shadow:var(--sh)}
 @media(max-width:480px){.grab{flex-wrap:wrap}.grab .chore-acts{flex:1 0 100%;justify-content:flex-start;padding-left:76px}}
+
+/* ---- v18: sign-in, rules cards, cash withdrawals ---- */
+.signin-card{padding:22px 20px}
+.signin-card h3{margin:0 0 4px;font-size:1.35rem;letter-spacing:-.02em;color:var(--pink-d)}
+.signin-card .muted{margin:0 0 16px}
+.g-wrap{display:flex;justify-content:center;min-height:44px;margin:4px 0 2px}
+.g-wrap.busy{opacity:.55;pointer-events:none}
+.g-btn{min-height:44px;width:100%;max-width:360px;display:flex;justify-content:center;align-items:center}
+.g-btn iframe{border-radius:999px}
+.g-skel{display:block;width:100%;max-width:360px;height:44px;border-radius:999px;background:linear-gradient(90deg,var(--line),transparent,var(--line));background-size:200% 100%;animation:gskel 1.2s linear infinite;opacity:.7}
+@keyframes gskel{to{background-position:-200% 0}}
+.or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.8rem;margin:14px 0}
+.or::before,.or::after{content:'';flex:1;height:1px;background:var(--line)}
+.signin-fine{margin:14px 0 0;text-align:center;line-height:1.35}
+.legal-links{display:flex;justify-content:center;gap:10px;align-items:center;color:var(--muted);font-size:.82rem;margin:22px 0 4px}
+.legal-links a{color:var(--muted);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.legal-links.in-set{margin:10px 0 0}
+.fine a{color:var(--pink-d);font-weight:700}
+.fine.left{text-align:left;margin:.4rem 0}
+
+/* settings */
+.set-intro .h2.first{margin-top:.2rem}
+.rc-grid{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
+@media(min-width:700px){.rc-grid{grid-template-columns:1fr 1fr}}
+.rc{background:var(--card);border-radius:var(--r);padding:16px 16px 14px;box-shadow:var(--sh);border-top:4px solid var(--ac,var(--pink))}
+.rc-h{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.rc-h b{font-size:1.02rem;letter-spacing:-.01em;flex:1;min-width:0}
+.rc-ic{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:1.05rem;background:color-mix(in srgb,var(--ac) 16%,transparent);flex:none}
+.rc .pill{padding:7px 16px;font-size:.88rem;color:var(--pink-d);min-height:36px}
+.rc-head{font-size:1.18rem;line-height:1.25;letter-spacing:-.015em}
+.rc-head b{font-weight:850}
+.rc-sub{margin:.45rem 0 0;color:var(--muted);font-size:.86rem;line-height:1.4}
+.klines{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.kline{display:flex;gap:10px;align-items:flex-start;font-size:.9rem;line-height:1.3}
+.kchip{flex:none;display:inline-flex;align-items:center;gap:5px;padding:3px 10px 3px 6px;border-radius:999px;background:color-mix(in srgb,var(--c) 22%,transparent);font-weight:800;font-size:.82rem;white-space:nowrap}
+.kl-t{flex:1;min-width:0}.kl-t small{display:block;color:var(--muted);font-size:.78rem;margin-top:2px}.kl-t i{color:var(--muted);font-size:.78rem}.kl-t em{font-style:normal;color:var(--muted)}
+.splitbar{display:flex;height:6px;border-radius:6px;overflow:hidden;margin:6px 0 3px;background:var(--line);max-width:200px}
+.sb-sp{background:var(--spend)}.sb-sv{background:var(--save)}
+.tag{display:inline-block;font-size:.74rem;font-weight:800;padding:1px 8px;border-radius:999px;background:var(--line);color:var(--muted)}
+.tag.super{background:var(--chip-bg);color:var(--chip-ink)}
+.rc-ex{background:var(--info-bg);border-radius:12px;padding:8px 11px;margin:12px 0 0;font-size:.82rem;line-height:1.35}
+.set-stack{display:flex;flex-direction:column;gap:14px}
+.set-stack .card{margin:0}
+.card.places{margin-top:14px}
+.sheet-form .fld{margin:12px 0}
+.fld label{display:block;margin-bottom:6px}.fld label b{display:block;font-size:.95rem}.fld label small{display:block;color:var(--muted);font-size:.78rem;line-height:1.3;margin-top:1px}
+.fld .amt-in{margin:0}.fld select{width:100%}
+.sh-sub{margin:20px 0 2px;font-size:.95rem;color:var(--pink-d)}
+.sheet .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* cash withdrawals */
+.wd-bal{background:color-mix(in srgb,var(--spend) 18%,transparent);border-radius:16px;padding:12px 14px;margin:6px 0 4px;display:flex;justify-content:space-between;align-items:baseline}
+.wd-bal small{color:var(--muted);font-weight:700}.wd-bal b{font-size:1.4rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.req.wd{padding:0}.wd-row{display:flex;align-items:center;gap:12px;width:100%;padding:10px 0;text-align:left}
+.amt.undone{text-decoration:line-through;color:var(--muted)}
+.receipt{background:var(--card);border:2px dashed var(--line);border-radius:16px;padding:16px 16px 6px;margin:8px 0 12px;position:relative}
+.rc-top{display:flex;align-items:center;gap:8px;justify-content:center;color:var(--pink-d);margin-bottom:6px}
+.logo-mini{width:26px;height:26px;border-radius:8px;background:#1c5e66;color:#f6f4ee;font:600 11px/1 system-ui,sans-serif;display:grid;place-items:center}
+.rc-amt{text-align:center;font-size:2.4rem;font-weight:900;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--spend)}
+.rc-kind{text-align:center;color:var(--muted);font-size:.85rem;margin-bottom:10px}
+.receipt dl{margin:0}.receipt dl>div{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid var(--line);font-size:.9rem}
+.receipt dt{color:var(--muted)}.receipt dd{margin:0;font-weight:750;text-align:right;min-width:0;overflow-wrap:anywhere}
+.receipt .rc-bal{font-size:1rem}.receipt .rc-bal dd{color:var(--ink)}
+.cash-sec .h2 small{font-size:.9rem;color:var(--muted);font-weight:700;margin-left:6px}
+.preq.cash{flex-wrap:nowrap;align-items:center;background:color-mix(in srgb,var(--spend) 16%,transparent)}
+.preq.cash .actions{width:auto;margin:0;flex:none}
+.cash-m{flex:1;min-width:0;text-align:left;background:none;padding:0}
+.cash-m b{display:block}.cash-m small{display:block;color:var(--muted)}
+.quiet-undo{text-align:center;margin:14px 0 4px}.quiet-undo .link{display:block;margin:0 auto;font-weight:700;color:var(--muted);text-decoration:underline;text-underline-offset:3px;text-align:center}.quiet-undo small{display:block;color:var(--muted);font-size:.76rem}
