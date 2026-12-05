@@ -95,7 +95,7 @@ export const enrichCharity = (c) => {
 };
 export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
   // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
-  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, kidAllowance: {}, hiddenCharities: [] });
+  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, kidAllowance: {}, hiddenCharities: [], boardTotals: true });
 
 export function newState(today) {
   return {
@@ -106,7 +106,7 @@ export function newState(today) {
       amelia: { id: 'amelia', name: 'Amelia', grade: '3rd grade', emoji: '🦊', color: '#ff9f4a', pin: '2222', savePct: 60 },
     },
     kidOrder: ['cora', 'amelia'], parentCode: '0000',
-    txs: [], moves: [], requests: [], goals: [], envelopes: [], sibReqs: [], donations: [], payouts: [], charities: defaultCharities(),
+    txs: [], moves: [], requests: [], goals: [], envelopes: [], sibReqs: [], donations: [], payouts: [], chores: [], choreItems: [], charities: defaultCharities(),
   };
 }
 const id = s => s.nextId++;
@@ -220,7 +220,7 @@ export function validateSettings(n, kids) {
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     if (!Number.isInteger(n[k]) || n[k] < lo || n[k] > hi) err('Check “' + k + '”: it should be a whole number from ' + lo + ' to ' + hi + '.');
   }
-  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
+  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
   const ka = n.kidAllowance;
   if (!ka || typeof ka !== 'object' || Array.isArray(ka)) err('Per-kid allowance must be a list.');
   for (const [kid, c] of Object.entries(ka)) {
@@ -248,7 +248,7 @@ export function settingsDiff(before, after) {
 
 // ---- Time travel ------------------------------------------------------------
 export function advanceDay(s) {
-  const ev = []; s.today += 1; const d = s.today;
+  const ev = []; s.today += 1; const d = s.today; spawnChores(s);
   if (toYMD(d).d === 1) {
     for (const kid of s.kidOrder) {
       const sp = spendInterestFor(s, balance(s, kid, 'spend'));
@@ -294,7 +294,7 @@ export function statement(s, kid, key) {
     const sum = (pred) => inM.filter(pred).reduce((a, t) => a + t.cents, 0);
     const r = {
       opening,
-      deposits: sum(t => t.cat === 'deposit' || (t.cat === 'give-in' && t.source === 'parent')),
+      deposits: sum(t => t.cat === 'deposit' || (t.cat === 'give-in' && (t.source === 'parent' || t.source === 'chore'))),
       spending: sum(t => t.cat === 'spend'),
       interest: sum(t => t.cat === 'interest'),
       moved: sum(t => t.cat === 'transfer' && t.type === 'move'),
@@ -354,6 +354,12 @@ export function seed(today) {
   };
   for (let i = 0; i < N; i++) { ev[i]?.(); advanceDay(s); }
   ev[N]?.();
+  // Demo chores (v16): a few for today so the family board is not empty.
+  s.today = today;
+  createChore(s, { title: 'Make your bed', cents: 100, bucket: 'spend', kids: ['cora', 'amelia'], schedule: { kind: 'daily' }, dueTime: '08:30' }, 'Sergio');
+  createChore(s, { title: 'Feed the dog', notes: 'Scoop of food, fresh water', cents: 150, bucket: 'save', kids: ['cora'], schedule: { kind: 'daily' }, dueTime: '17:30' }, 'Ashley');
+  createChore(s, { title: 'Empty the dishwasher', cents: 200, bucket: 'spend', kids: ['amelia'], schedule: { kind: 'weekdays' } }, 'Ashley');
+  createChore(s, { title: 'Help rake the yard', cents: 500, bucket: 'give', kids: ['cora', 'amelia'], schedule: { kind: 'once' } }, 'Sergio');
   return s;
 }
 
@@ -495,7 +501,7 @@ export function requestGiftSpend(s, { kid, envId, cents, what }) {
 export function giveSplit(s, kid) {
   let k = 0, p = 0;
   for (const t of s.txs.filter(t => t.kid === kid && t.bucket === 'give').sort((a, b) => a.id - b.id)) {
-    if (t.cat === 'give-in' && t.source === 'kid') k += t.cents;
+    if (t.cat === 'give-in' && (t.source === 'kid' || t.source === 'chore')) k += t.cents;
     else if (t.cat === 'give-in' && t.source === 'parent') p += t.cents;
     else if (t.cat === 'donate') { k -= (t.kidCents || 0); p -= (t.parentGiveCents || 0); }
   }
@@ -613,10 +619,137 @@ export function removeCharity(s, cid) {
 
 // Hydrate older saved demos
 const OLD_CHARITY = { park: 'national-park-foundation', animals: 'best-friends', books: 'donorschoose' };
+
+// ---- Chores (v16) -----------------------------------------------------------
+// A parent defines a chore (amount in cents, which jar, which kids, a schedule). Each kid gets one *item*
+// per scheduled day (id is deterministic, so a day can never be paid twice). A kid checks it off
+// (todo -> pending); a parent approves (pending -> approved, posts one ledger deposit) or says "not quite".
+export const CHORE_BUCKETS = ['spend', 'save', 'give'];
+export const CHORE_KINDS = ['once', 'daily', 'weekdays', 'days'];
+export const CHORE_LIMITS = { maxCents: 50000, maxActive: 40, titleMax: 60, notesMax: 300, noteMax: 140 };
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const YMD = /^(\d{4})-(\d{2})-(\d{2})$/;
+export const choreItemId = (choreId, kid, day) => 'c' + choreId + '-' + kid + '-' + day;
+export const choreScheduledOn = (c, day) => c.kind === 'daily' ? true : c.kind === 'weekdays' ? dow(day) >= 1 && dow(day) <= 5 : c.kind === 'days' ? (c.days || []).includes(dow(day)) : c.kind === 'once' ? day === c.onceDay : false;
+export const ymdOfDay = d => { const o = toYMD(d); return o.y + '-' + String(o.m).padStart(2, '0') + '-' + String(o.d).padStart(2, '0'); };
+export const choreNextDay = (c, from) => { if (c.status !== 'active') return null; if (c.kind === 'once') return c.onceDay >= from ? c.onceDay : null; for (let d = Math.max(from, c.startDay || from), n = 0; n < 8; d++, n++) if (choreScheduledOn(c, d)) return d; return null; };
+function cleanChore(s, a, base) {
+  const o = { ...(base || {}) };
+  if (!base || a.title !== undefined) { const v = String(a.title ?? '').trim(); if (!v) err('Give the chore a name.'); if (v.length > CHORE_LIMITS.titleMax) err('Use a shorter chore name (' + CHORE_LIMITS.titleMax + ' letters or fewer).'); o.title = v; }
+  if (!base || a.notes !== undefined) { const v = String(a.notes ?? '').trim(); if (v.length > CHORE_LIMITS.notesMax) err('Notes can be up to ' + CHORE_LIMITS.notesMax + ' letters.'); o.notes = v; }
+  if (!base || a.cents !== undefined) { const v = a.cents; if (!Number.isInteger(v) || v <= 0) err('Enter a payout bigger than $0.'); if (v > CHORE_LIMITS.maxCents) err('A chore can pay up to ' + fmt(CHORE_LIMITS.maxCents) + '.'); o.cents = v; }
+  if (!base || a.bucket !== undefined) { const v = a.bucket === undefined ? 'spend' : a.bucket; if (!CHORE_BUCKETS.includes(v)) err('Pick Spend, Save or Give.'); if (v === 'give' && s.settings.giveOn === false) err('The Give jar is turned off.'); o.bucket = v; }
+  if (!base || a.kids !== undefined) { const v = Array.isArray(a.kids) ? [...new Set(a.kids.map(String))] : []; if (!v.length) err('Pick at least one kid.'); if (v.some(k => !s.kids[k])) err('Unknown kid.'); o.kids = v.filter(k => s.kidOrder.includes(k)); }
+  if (!base || a.dueTime !== undefined) { const v = a.dueTime == null || a.dueTime === '' ? null : String(a.dueTime); if (v !== null && !HHMM.test(v)) err('Due time should look like 17:30.'); o.dueTime = v; }
+  if (!base || a.schedule !== undefined) {
+    const sc = a.schedule || { kind: 'once' }; const kind = sc.kind === undefined ? 'once' : sc.kind;
+    if (!CHORE_KINDS.includes(kind)) err('Pick once, every day, weekdays, or chosen days.');
+    o.kind = kind; o.days = []; o.onceDay = null;
+    if (kind === 'days') { const d = Array.isArray(sc.days) ? [...new Set(sc.days)] : []; if (!d.length || d.some(x => !Number.isInteger(x) || x < 0 || x > 6)) err('Pick at least one day of the week.'); o.days = d.sort((x, y) => x - y); }
+    if (kind === 'once') {
+      let day = s.today;
+      if (sc.date !== undefined && sc.date !== null && sc.date !== '') { const m = YMD.exec(String(sc.date)); if (!m) err('The date should look like 2026-12-24.'); day = fromYMD(+m[1], +m[2], +m[3]); if (ymdOfDay(day) !== sc.date) err('That date does not exist.'); }
+      if (day < s.today && !base) err('Pick today or a day coming up.'); if (day > s.today + 366) err('Pick a date within the next year.');
+      o.onceDay = day;
+    }
+  }
+  return o;
+}
+export function createChore(s, a, by) {
+  s.chores = s.chores || []; s.choreItems = s.choreItems || [];
+  if (s.chores.filter(c => c.status === 'active').length >= CHORE_LIMITS.maxActive) err('That is a lot of chores! Retire one first (up to ' + CHORE_LIMITS.maxActive + ').');
+  const o = cleanChore(s, a, null);
+  const c = { id: id(s), status: 'active', startDay: s.today, createdBy: by || '', createdDay: s.today, ...o };
+  s.chores.push(c); spawnChores(s); return c;
+}
+export function updateChore(s, choreId, a) {
+  const c = (s.chores || []).find(x => x.id === choreId); if (!c) err('Unknown chore.'); if (c.status !== 'active') err('That chore is retired.');
+  Object.assign(c, cleanChore(s, a, c));
+  for (const it of s.choreItems) {
+    if (it.choreId !== c.id || it.status !== 'todo') continue;
+    if (!c.kids.includes(it.kid) || (c.kind === 'once' ? it.day !== c.onceDay : !choreScheduledOn(c, it.day))) { it.status = 'cancelled'; continue; }
+    Object.assign(it, { title: c.title, notes: c.notes, cents: c.cents, bucket: c.bucket, dueTime: c.dueTime });
+  }
+  spawnChores(s); return c;
+}
+export function retireChore(s, choreId) {
+  const c = (s.chores || []).find(x => x.id === choreId); if (!c) err('Unknown chore.');
+  c.status = 'retired'; for (const it of s.choreItems) if (it.choreId === c.id && it.status === 'todo') it.status = 'cancelled'; return c;
+}
+export function spawnChores(s) {
+  s.chores = s.chores || []; s.choreItems = s.choreItems || [];
+  const have = new Set(s.choreItems.map(i => i.id)), byId = {}; for (const c of s.chores) byId[c.id] = c;
+  for (const it of s.choreItems) if (it.status === 'todo' && it.day < s.today && !(byId[it.choreId] && byId[it.choreId].kind === 'once')) it.status = 'missed';
+  for (const c of s.chores) {
+    if (c.status !== 'active') continue;
+    for (const kid of c.kids) {
+      if (!s.kids[kid]) continue;
+      let day;
+      if (c.kind === 'once') { if (s.today < c.onceDay) continue; day = c.onceDay; }
+      else { if (s.today < (c.startDay || 0) || !choreScheduledOn(c, s.today)) continue; day = s.today; }
+      const iid = choreItemId(c.id, kid, day); if (have.has(iid)) continue;
+      have.add(iid); s.choreItems.push({ id: iid, choreId: c.id, kid, day, title: c.title, notes: c.notes, cents: c.cents, bucket: c.bucket, dueTime: c.dueTime, status: 'todo', rejects: 0 });
+    }
+  }
+}
+const choreItem = (s, itemId) => (s.choreItems || []).find(i => i.id === itemId) || err('Unknown chore.');
+export function completeChore(s, itemId, kid) {
+  const it = choreItem(s, itemId); if (kid !== undefined && it.kid !== kid) err('That chore is not yours.');
+  if (it.status === 'pending') return it; // double tap is fine
+  if (it.status === 'approved') err('This one is already paid.'); if (it.status !== 'todo') err('This chore is not open any more.');
+  if (it.day > s.today) err('That chore is not due yet.');
+  it.status = 'pending'; it.doneDay = s.today; it.note = ''; return it;
+}
+export function uncompleteChore(s, itemId, kid) {
+  const it = choreItem(s, itemId); if (kid !== undefined && it.kid !== kid) err('That chore is not yours.');
+  if (it.status !== 'pending') err('Only a chore waiting for a grown-up can be unchecked.');
+  it.status = 'todo'; delete it.doneDay; return it;
+}
+export function approveChore(s, itemId, by, cents) {
+  const it = choreItem(s, itemId);
+  if (it.status === 'approved') err('This one is already paid.');
+  if (it.status !== 'pending') err('That chore has not been checked off yet.');
+  if (cents !== undefined && cents !== null && cents !== it.cents) err('The amount changed to ' + fmt(it.cents) + '. Refresh and try again.');
+  posCents(it.cents);
+  if (it.bucket === 'give' && s.settings.giveOn === false) err('The Give jar is turned off.');
+  const memo = 'Chore #' + it.choreId + ': ' + it.title;
+  const base = { kid: it.kid, bucket: it.bucket, source: 'chore', choreId: it.choreId, itemId: it.id, idemKey: 'chore:' + it.id, cents: it.cents, by, note: memo };
+  const tx = it.bucket === 'give'
+    ? addTx(s, { ...base, cat: 'give-in', type: 'give', label: 'Chore: ' + it.title, emoji: '🧹' })
+    : addTx(s, { ...base, cat: 'deposit', type: 'chores', label: 'Chore: ' + it.title, emoji: '🧹' });
+  it.status = 'approved'; it.decidedBy = by; it.decidedDay = s.today; it.txId = tx.id; return { item: it, tx };
+}
+export function rejectChore(s, itemId, by, note = '') {
+  const it = choreItem(s, itemId); if (it.status !== 'pending') err('That chore is not waiting for a grown-up.');
+  note = String(note || '').trim(); if (note.length > CHORE_LIMITS.noteMax) err('Keep the note under ' + CHORE_LIMITS.noteMax + ' letters.');
+  it.status = 'todo'; it.note = note; it.rejects = (it.rejects || 0) + 1; it.decidedBy = by; it.decidedDay = s.today; delete it.doneDay; return it;
+}
+export function skipChore(s, itemId, by) {
+  const it = choreItem(s, itemId); if (it.status !== 'todo' && it.status !== 'pending') err('Only an open chore can be skipped.');
+  it.status = 'skipped'; it.decidedBy = by; it.decidedDay = s.today; return it;
+}
+const OPEN_CHORE = i => i.status === 'todo' || i.status === 'pending';
+/** Everything the family board needs, in one plain object (same shape on the server and in demo mode). */
+export function choreBoard(s, { showTotals } = {}) {
+  spawnChores(s);
+  const show = showTotals === undefined ? s.settings.boardTotals !== false : !!showTotals;
+  const items = (s.choreItems || []).filter(i => OPEN_CHORE(i) || i.day === s.today || (i.status === 'approved' && i.decidedDay === s.today));
+  const kids = s.kidOrder.map(kid => {
+    const k = s.kids[kid]; const mine = items.filter(i => i.kid === kid).sort((a, b) => (a.dueTime || '99') < (b.dueTime || '99') ? -1 : 1);
+    const spend = balance(s, kid, 'spend'), save = balance(s, kid, 'save'), give = giveBalance(s, kid);
+    return { id: kid, name: k.name, emoji: k.emoji, color: k.color, chores: mine,
+      counts: { todo: mine.filter(i => i.status === 'todo').length, pending: mine.filter(i => i.status === 'pending').length, done: mine.filter(i => i.status === 'approved').length, total: mine.filter(i => i.status !== 'skipped' && i.status !== 'cancelled').length },
+      earnedTodayCents: mine.filter(i => i.status === 'approved').reduce((a, i) => a + i.cents, 0),
+      totals: show ? { spend, save, give, total: spend + save + give } : null };
+  });
+  const approvals = items.filter(i => i.status === 'pending').map(i => ({ ...i, kidName: kidName(s, i.kid) }));
+  return { today: s.today, todayDate: ymdOfDay(s.today), dow: dow(s.today), showTotals: show, kids, pendingCount: approvals.length, approvals };
+}
+
 export function migrate(s) {
   if (!s || typeof s !== 'object') return s;
   s.settings = { ...defaultSettings(), ...(s.settings || {}) };
-  s.envelopes = s.envelopes || []; s.sibReqs = s.sibReqs || []; s.donations = s.donations || []; s.payouts = s.payouts || [];
+  s.envelopes = s.envelopes || []; s.sibReqs = s.sibReqs || []; s.donations = s.donations || []; s.payouts = s.payouts || []; s.chores = s.chores || []; s.choreItems = s.choreItems || [];
   const listed = Array.isArray(s.charities) ? s.charities : [];
   const needsSwap = !listed.length || listed.some(c => OLD_CHARITY[c.id] || (c.example && ['park', 'animals', 'books'].includes(c.id)));
   if (needsSwap) {

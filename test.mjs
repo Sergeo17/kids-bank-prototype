@@ -203,3 +203,45 @@ console.log('chart/projection tests passed');
   if (s.moves.some(m => m.status === 'waiting' && m.cents === 400 && m.kid === 'cora' && m.startDay === s.today)) throw new Error('giving from Save must not start a 14-day wait');
   console.log('give-from-save tests passed');
 }
+
+// ---- chores (v16)
+{
+  const s = E.newState(E.fromYMD(2026, 12, 7)); // a Monday
+  assert.equal(E.dow(s.today), 1);
+  const by = 'Sergio';
+  const bad = [{}, { title: 'x', cents: 0, kids: ['cora'] }, { title: 'x', cents: 1.5, kids: ['cora'] }, { title: 'x', cents: 50001, kids: ['cora'] }, { title: 'x', cents: 100, kids: [] }, { title: 'x', cents: 100, kids: ['zed'] }, { title: 'x', cents: 100, kids: ['cora'], bucket: 'gift' }, { title: 'x', cents: 100, kids: ['cora'], dueTime: '25:00' }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'days', days: [] } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'days', days: [7] } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'sometimes' } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'once', date: '2026-12-01' } }, { title: 'x'.repeat(61), cents: 100, kids: ['cora'] }];
+  for (const b of bad) assert.throws(() => E.createChore(s, b, by), JSON.stringify(b));
+  const c = E.createChore(s, { title: 'Make bed', cents: 100, kids: ['cora', 'amelia'], schedule: { kind: 'daily' }, dueTime: '08:30' }, by);
+  assert.equal(s.choreItems.length, 2); assert.equal(c.bucket, 'spend');
+  const it = s.choreItems.find(i => i.kid === 'cora');
+  assert.throws(() => E.completeChore(s, it.id, 'amelia'), /not yours/);
+  assert.throws(() => E.approveChore(s, it.id, by), /not been checked off/);
+  E.completeChore(s, it.id, 'cora'); E.completeChore(s, it.id, 'cora'); assert.equal(it.status, 'pending'); assert.equal(E.balance(s, 'cora', 'spend'), 0);
+  E.rejectChore(s, it.id, by, 'Under the pillows too'); assert.equal(it.status, 'todo'); assert.equal(it.note, 'Under the pillows too');
+  E.completeChore(s, it.id, 'cora');
+  assert.throws(() => E.approveChore(s, it.id, by, 99), /amount changed/);
+  const r = E.approveChore(s, it.id, by, 100); assert.equal(r.tx.cents, 100); assert.equal(r.tx.source, 'chore'); assert.match(r.tx.note, /Chore #\d+: Make bed/);
+  assert.equal(E.balance(s, 'cora', 'spend'), 100);
+  assert.throws(() => E.approveChore(s, it.id, by), /already paid/);
+  assert.equal(E.balance(s, 'cora', 'spend'), 100);
+  // spawning again the same day never duplicates or re-opens
+  E.spawnChores(s); E.spawnChores(s); assert.equal(s.choreItems.length, 2); assert.equal(it.status, 'approved');
+  // next day: new item, yesterday's open one for amelia is missed (recurring)
+  E.advanceDay(s); assert.equal(s.choreItems.length, 4); assert.equal(s.choreItems.find(i => i.kid === "amelia" && i.day === s.today - 1).status, "missed");
+  // weekdays + chosen days + once with carry-over
+  const w = E.createChore(s, { title: 'Dishes', cents: 200, kids: ['amelia'], bucket: 'save', schedule: { kind: 'weekdays' } }, by);
+  assert.equal(E.choreScheduledOn(w, E.fromYMD(2026, 12, 12)), false); assert.equal(E.choreScheduledOn(w, E.fromYMD(2026, 12, 11)), true);
+  const d = E.createChore(s, { title: 'Trash', cents: 50, kids: ['cora'], schedule: { kind: 'days', days: [2, 5] } }, by);
+  assert.equal(E.choreScheduledOn(d, s.today), true); // Tuesday
+  const o = E.createChore(s, { title: 'Rake', cents: 500, kids: ['cora'], bucket: 'give', schedule: { kind: 'once' } }, by);
+  const oi = s.choreItems.find(i => i.choreId === o.id); E.completeChore(s, oi.id, 'cora'); E.approveChore(s, oi.id, by);
+  assert.equal(E.giveSplit(s, 'cora').fromKid, 500); assert.equal(E.giveBalance(s, 'cora'), 500);
+  // skip, edit propagates to open items, retire cancels open ones but keeps pending payable
+  const ti = s.choreItems.find(i => i.choreId === d.id); E.updateChore(s, d.id, { cents: 75, title: 'Trash out' }); assert.equal(ti.cents, 75); assert.equal(ti.title, 'Trash out');
+  E.skipChore(s, ti.id, by); assert.equal(ti.status, 'skipped'); assert.throws(() => E.completeChore(s, ti.id, 'cora'), /not open/);
+  const wi = s.choreItems.find(i => i.choreId === w.id); E.completeChore(s, wi.id, 'amelia'); E.retireChore(s, w.id); assert.equal(wi.status, 'pending'); E.approveChore(s, wi.id, by); assert.equal(E.balance(s, 'amelia', 'save'), 200);
+  const board = E.choreBoard(s, {}); assert.equal(board.kids.length, 2); assert(board.kids[0].totals);
+  assert.equal(E.choreBoard(s, { showTotals: false }).kids[0].totals, null);
+  assert.throws(() => E.updateChore(s, w.id, { cents: 5 }), /retired/);
+  console.log('chore tests passed');
+}
