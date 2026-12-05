@@ -93,7 +93,9 @@ export const enrichCharity = (c) => {
   if (!cat) return c;
   return { ...cat, ...c, impacts: (c.impacts && c.impacts.length) ? c.impacts : cat.impacts, url: c.url || cat.url, cause: c.cause || cat.cause };
 };
-export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0 });
+export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 1000, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
+  // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
+  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, kidAllowance: {}, hiddenCharities: [] });
 
 export function newState(today) {
   return {
@@ -104,7 +106,7 @@ export function newState(today) {
       amelia: { id: 'amelia', name: 'Amelia', grade: '3rd grade', emoji: '🦊', color: '#ff9f4a', pin: '2222', savePct: 60 },
     },
     kidOrder: ['cora', 'amelia'], parentCode: '0000',
-    txs: [], moves: [], requests: [], goals: [], envelopes: [], sibReqs: [], donations: [], charities: defaultCharities(),
+    txs: [], moves: [], requests: [], goals: [], envelopes: [], sibReqs: [], donations: [], payouts: [], charities: defaultCharities(),
   };
 }
 const id = s => s.nextId++;
@@ -118,8 +120,11 @@ export const owedTotal = (s, kid) => totalBalance(s, kid) + giveBalance(s, kid) 
 export const siblingOf = (s, kid) => s.kidOrder.find(k => k !== kid);
 export const kidName = (s, kid) => (s.kids[kid] && s.kids[kid].name) || kid;
 export const interestEarned = (s, kid, bucket) => s.txs.reduce((a, t) => a + (t.kid === kid && t.cat === 'interest' && (!bucket || t.bucket === bucket) ? t.cents : 0), 0);
-export const saveRateBps = (s, kid) => (interestEarned(s, kid, 'save') < s.settings.teaserCapCents ? s.settings.saveTeaserBps : s.settings.saveAfterBps);
-export const teaserActive = (s, kid) => interestEarned(s, kid, 'save') < s.settings.teaserCapCents;
+export const teaserActive = (s, kid) => s.settings.teaserOn !== false && interestEarned(s, kid, 'save') < s.settings.teaserCapCents;
+export const saveRateBps = (s, kid) => (teaserActive(s, kid) ? s.settings.saveTeaserBps : s.settings.saveAfterBps);
+export const allowanceFor = (s, kid) => { const m = s.settings.kidAllowance || {}; return Number.isInteger(m[kid]) ? m[kid] : s.settings.allowanceCents; };
+export const lockupDays = s => (s.settings.lockupOn === false ? 0 : s.settings.coolingDays);
+export const visibleCharities = s => (s.charities || []).filter(c => !(s.settings.hiddenCharities || []).includes(c.id));
 export const spendInterestFor = (s, bal) => roundDiv(Math.max(0, bal) * s.settings.spendAprBps, 120000); // APR/12
 export const saveInterestFor = (s, kid, bal) => roundDiv(Math.max(0, bal) * saveRateBps(s, kid), 10000);
 export const nextInterestDay = s => firstOfNextMonth(s.today);
@@ -177,7 +182,9 @@ export const reservedInMoves = (s, kid) => waitingMoves(s, kid).reduce((a, m) =>
 export const movableSave = (s, kid) => balance(s, kid, 'save') - reservedInMoves(s, kid);
 export function requestMove(s, { kid, cents }) {
   posCents(cents); if (cents > movableSave(s, kid)) err('You can ask to move up to ' + fmt(movableSave(s, kid)) + ' (some Save money is already waiting).');
-  const m = { id: id(s), kid, cents, startDay: s.today, readyDay: s.today + s.settings.coolingDays, status: 'waiting' }; s.moves.push(m); return m;
+  const m = { id: id(s), kid, cents, startDay: s.today, readyDay: s.today + lockupDays(s), status: 'waiting' }; s.moves.push(m);
+  if (lockupDays(s) === 0) confirmMove(s, m.id); // lockup is off: the move is instant
+  return m;
 }
 export function confirmMove(s, mid) {
   const m = s.moves.find(x => x.id === mid); if (!m || m.status !== 'waiting') err('That move is not waiting.');
@@ -205,14 +212,38 @@ export function setKidEmoji(s, kid, emoji) {
   if (!s.kids[kid]) err('Unknown kid.');
   s.kids[kid].emoji = emoji;
 }
-export const allowanceSplit = (s, kid) => { const a = s.settings.allowanceCents; const save = roundDiv(a * s.kids[kid].savePct, 100); return { save, spend: a - save }; };
+export const allowanceSplit = (s, kid) => { const a = allowanceFor(s, kid); const save = roundDiv(a * s.kids[kid].savePct, 100); return { save, spend: a - save }; };
 export const nextAllowanceDay = s => { let d = s.today + 1; while (dow(d) !== s.settings.allowanceDow) d++; return d; };
 
+export const SETTING_LIMITS = { allowanceCents: [0, 50000], allowanceDow: [0, 6], allowanceHour: [0, 23], spendAprBps: [0, 3000], saveTeaserBps: [0, 2000], saveAfterBps: [0, 2000], teaserCapCents: [0, 10000000], coolingDays: [0, 90], matchBps: [0, 20000], matchCapCents: [0, 1000000] };
+export function validateSettings(n, kids) {
+  for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
+    if (!Number.isInteger(n[k]) || n[k] < lo || n[k] > hi) err('Check “' + k + '”: it should be a whole number from ' + lo + ' to ' + hi + '.');
+  }
+  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
+  const ka = n.kidAllowance;
+  if (!ka || typeof ka !== 'object' || Array.isArray(ka)) err('Per-kid allowance must be a list.');
+  for (const [kid, c] of Object.entries(ka)) {
+    if (kids && !kids.includes(kid)) err('Unknown kid in the allowance list.');
+    if (!Number.isInteger(c) || c < 0 || c > 50000) err('A kid’s allowance must be $0 to $500.');
+  }
+  if (!Array.isArray(n.hiddenCharities) || n.hiddenCharities.some(x => typeof x !== 'string' || x.length > 60) || n.hiddenCharities.length > 100) err('Check the list of hidden charities.');
+}
 export function updateSettings(s, patch) {
   const n = { ...s.settings, ...patch };
-  if (!Number.isInteger(n.allowanceCents) || n.allowanceCents < 0) err('Allowance must be $0 or more.');
-  for (const k of ['spendAprBps', 'saveTeaserBps', 'saveAfterBps', 'teaserCapCents']) if (!Number.isInteger(n[k]) || n[k] < 0) err('Check the rate / threshold numbers.');
-  s.settings = n;
+  validateSettings(n, s.kidOrder);
+  // Only known keys are kept.
+  const known = Object.keys(defaultSettings()).concat(['charityExampleOnly']);
+  s.settings = Object.fromEntries(Object.entries(n).filter(([k]) => known.includes(k)));
+  return s.settings;
+}
+export function settingsDiff(before, after) {
+  const out = [];
+  for (const k of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
+    const a = JSON.stringify(before ? before[k] : undefined), b = JSON.stringify(after ? after[k] : undefined);
+    if (a !== b) out.push(k + ': ' + a + ' → ' + b);
+  }
+  return out;
 }
 
 // ---- Time travel ------------------------------------------------------------
@@ -230,12 +261,13 @@ export function advanceDay(s) {
       if (teaser && !teaserActive(s, kid)) ev.push({ day: d, kind: 'teaserEnded', kid });
     }
   }
-  if (dow(d) === s.settings.allowanceDow && s.settings.allowanceCents > 0) {
+  if (dow(d) === s.settings.allowanceDow) {
     for (const kid of s.kidOrder) {
+      if (allowanceFor(s, kid) <= 0) continue;
       const sp = allowanceSplit(s, kid);
       if (sp.save > 0) addTx(s, { kid, bucket: 'save', cat: 'deposit', type: 'allowance', cents: sp.save, label: 'Weekly allowance', emoji: '💵', note: 'Your Save share' });
       if (sp.spend > 0) addTx(s, { kid, bucket: 'spend', cat: 'deposit', type: 'allowance', cents: sp.spend, label: 'Weekly allowance', emoji: '💵', note: 'Your Spend share' });
-      ev.push({ day: d, kind: 'allowance', kid, cents: s.settings.allowanceCents });
+      ev.push({ day: d, kind: 'allowance', kid, cents: allowanceFor(s, kid) });
     }
   }
   for (const m of s.moves) if (m.status === 'waiting' && m.readyDay === d) ev.push({ day: d, kind: 'moveReady', kid: m.kid, cents: m.cents });
@@ -380,8 +412,8 @@ export function interestByMonth(s, kid) {
 
 /** Project balances months ahead. contribute=false means interest only (no new deposits). weeklySaveCents overrides the Save share of allowance (Spend gets the rest). */
 export function project(s, kid, { months = 12, contribute = true, weeklySaveCents } = {}) {
-  const allow = s.settings.allowanceCents;
-  const cap = s.settings.teaserCapCents;
+  const allow = allowanceFor(s, kid);
+  const cap = s.settings.teaserOn === false ? 0 : s.settings.teaserCapCents;
   let wSave = weeklySaveCents;
   if (wSave == null) wSave = allowanceSplit(s, kid).save;
   wSave = Math.max(0, Math.min(allow, Math.round(wSave)));
@@ -470,12 +502,15 @@ export function giveSplit(s, kid) {
   return { fromKid: k, fromParent: p, total: k + p };
 }
 export function addToGive(s, { kid, cents, by }) {
+  if (s.settings.giveOn === false) err('The Give jar is turned off.');
   posCents(cents);
   addTx(s, { kid, bucket: 'give', cat: 'give-in', type: 'give', source: 'parent', cents, label: 'For giving', emoji: '💛', note: 'From ' + by, by });
 }
 export function moveToGive(s, { kid, fromBucket, cents }) {
   posCents(cents);
+  if (s.settings.giveOn === false) err('The Give jar is turned off.');
   if (fromBucket !== 'spend' && fromBucket !== 'save') err('Pick Spend or Save.');
+  if (fromBucket === 'save' && lockupDays(s) > 0 && s.settings.giveFromSaveExempt === false) err('Save money is locked for ' + lockupDays(s) + ' days, so it can’t go straight to Give.');
   const avail = fromBucket === 'save' ? movableSave(s, kid) : balance(s, kid, fromBucket);
   if (cents > avail) err('You only have ' + fmt(avail) + ' in ' + (fromBucket === 'save' ? 'Save' : 'Spend') + ' to move.');
   const fromLabel = fromBucket === 'save' ? 'Save' : 'Spend';
@@ -499,7 +534,8 @@ export function donationCaption(d, who) {
   return bits.join(' + ') + ' = ' + fmt((d.cents || 0) + (d.matchCents || 0)) + ' to ' + d.charityName;
 }
 export function requestDonate(s, { kid, charityId, cents, fromBucket }) {
-  const ch = (s.charities || []).find(c => String(c.id) === String(charityId)); if (!ch) err('Pick a place to give.');
+  if (s.settings.giveOn === false) err('The Give jar is turned off.');
+  const ch = visibleCharities(s).find(c => String(c.id) === String(charityId)); if (!ch) err('Pick a place to give.');
   posCents(cents);
   const from = fromBucket || 'give';
   if (from === 'spend' || from === 'save') moveToGive(s, { kid, fromBucket: from, cents });
@@ -522,6 +558,38 @@ export function decideDonate(s, did, donate, by) {
   d.status = 'donated'; d.donatedDay = s.today; d.donatedBy = by;
   addTx(s, { kid: d.kid, bucket: 'give', cat: 'donate', type: 'donate', cents: -d.cents, kidCents: d.kidCents, parentGiveCents: d.parentGiveCents, matchCents: d.matchCents, label: d.charityName, emoji: d.charityEmoji || '💛', note: donationCaption(d, by), by, charityId: d.charityId, donationId: d.id });
   return d;
+}
+// ---- Charity payouts: the parent pays on the charity's own site, then marks it paid ----
+// Where a grown-up pays. Every.org lets us prefill the amount (https://docs.every.org/docs/donate-link):
+//   https://www.every.org/<slug-or-EIN>?amount=12.5&frequency=ONCE#/donate
+// Charities we added ourselves fall back to their own website.
+export const EVERY_ORG = { 'best-friends': 'bestfriends', 'st-jude': 'stjude', donorschoose: 'donorschoose', 'feeding-america': 'feedingamerica', 'national-park-foundation': 'nationalparks' };
+export const OWN_DONATE = { 'alexs-lemonade': 'https://www.alexslemonade.org/contribute/7' };
+export function donateUrl(charity, cents) {
+  const amt = String(+((cents || 0) / 100).toFixed(2));
+  const slug = charity && EVERY_ORG[charity.id];
+  if (slug) return 'https://www.every.org/' + encodeURIComponent(slug) + '?amount=' + amt + '&frequency=ONCE#/donate';
+  return (charity && (OWN_DONATE[charity.id] || charity.url)) || 'https://www.every.org/';
+}
+export const donationTotal = d => (d.cents || 0) + (d.matchCents || 0);
+export const readyDonations = (s, charityId) => (s.donations || []).filter(d => d.status === 'donated' && !d.payoutId && (charityId == null || String(d.charityId) === String(charityId)));
+export function readyToDonate(s) {
+  const by = new Map();
+  for (const d of readyDonations(s)) {
+    const r = by.get(d.charityId) || { charityId: d.charityId, name: d.charityName, emoji: d.charityEmoji, cents: 0, count: 0, kids: {} };
+    r.cents += donationTotal(d); r.count++; r.kids[d.kid] = (r.kids[d.kid] || 0) + donationTotal(d); by.set(d.charityId, r);
+  }
+  return [...by.values()].sort((a, b) => b.cents - a.cents);
+}
+export function markPaid(s, { charityId, cents, by }) {
+  const list = readyDonations(s, charityId);
+  if (!list.length) err('Nothing is waiting to be paid to that charity.');
+  const total = list.reduce((a, d) => a + donationTotal(d), 0);
+  if (cents !== total) err('The amount changed to ' + fmt(total) + '. Refresh and try again.');
+  const p = { id: id(s), charityId, charityName: list[0].charityName, charityEmoji: list[0].charityEmoji, cents: total, day: s.today, by, donationIds: list.map(d => d.id) };
+  (s.payouts = s.payouts || []).push(p);
+  for (const d of list) { d.payoutId = p.id; d.paidDay = s.today; }
+  return p;
 }
 export function upsertCharity(s, { id, name, emoji, blurb, url, cause }) {
   name = String(name || '').trim(); blurb = String(blurb || '').trim();
@@ -548,7 +616,7 @@ const OLD_CHARITY = { park: 'national-park-foundation', animals: 'best-friends',
 export function migrate(s) {
   if (!s || typeof s !== 'object') return s;
   s.settings = { ...defaultSettings(), ...(s.settings || {}) };
-  s.envelopes = s.envelopes || []; s.sibReqs = s.sibReqs || []; s.donations = s.donations || [];
+  s.envelopes = s.envelopes || []; s.sibReqs = s.sibReqs || []; s.donations = s.donations || []; s.payouts = s.payouts || [];
   const listed = Array.isArray(s.charities) ? s.charities : [];
   const needsSwap = !listed.length || listed.some(c => OLD_CHARITY[c.id] || (c.example && ['park', 'animals', 'books'].includes(c.id)));
   if (needsSwap) {

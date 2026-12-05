@@ -10,4 +10,4 @@ export const APPLE_REDIRECT_URI = 'https://app.centsiblekids.com/';
 // Google sign-in (stopgap beside Apple). The Web client ID from Google Cloud Console; public, not a secret.
 // Authorized JavaScript origins there: https://app.centsiblekids.com, https://sergeo17.github.io, http://localhost:5173
 export const GOOGLE_CLIENT_ID = '410887084920-lhikav76rslq27roh9u1rcefbva9dtok.apps.googleusercontent.com';
-export const APP_VERSION = 14;
+export const APP_VERSION = 15;

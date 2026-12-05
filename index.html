@@ -6,14 +6,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffb3c1">
 <meta name="description" content="A pretend-money family bank prototype. Demo data only.">
-<link rel="manifest" href="manifest.webmanifest?v=14">
+<link rel="manifest" href="manifest.webmanifest?v=15">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Piggy Bank">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="stylesheet" href="styles.css?v=14">
+<link rel="stylesheet" href="styles.css?v=15">
 <script>
 (function(){var t='auto';try{t=localStorage.getItem('piggy-bank-theme-v1')||'auto'}catch(e){}
 if(t!=='light'&&t!=='dark')t='auto';document.documentElement.setAttribute('data-theme',t);
@@ -28,9 +28,10 @@ var m=document.querySelector('meta[name=theme-color]');if(m)m.content=dark?'#241
 <button id="gear" class="gear" data-act="settingsMenu" aria-label="Settings">⚙️</button>
 <div id="sync-err" class="sync-err" hidden role="status"></div>
 <div id="sheet-root"></div>
+<div id="tour-root"></div>
 <div id="toast" class="toast" role="status"></div>
-<script src="vendor/qrcode-generator.js?v=14"></script>
-<script src="vendor/jsQR.min.js?v=14"></script>
-<script type="module" src="app.js?v=14"></script>
+<script src="vendor/qrcode-generator.js?v=15"></script>
+<script src="vendor/jsQR.min.js?v=15"></script>
+<script type="module" src="app.js?v=15"></script>
 </body>
 </html>

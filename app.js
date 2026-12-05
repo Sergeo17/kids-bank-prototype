@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=14';
-import { API_URL, APPLE_CLIENT_ID, APPLE_REDIRECT_URI, GOOGLE_CLIENT_ID } from './config.js?v=14';
+import * as E from './engine.js?v=15';
+import { API_URL, APPLE_CLIENT_ID, APPLE_REDIRECT_URI, GOOGLE_CLIENT_ID } from './config.js?v=15';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -208,7 +208,8 @@ function keypad() {
   </div><p class="pin-err" role="status">${esc(ui.pinErr) || '&nbsp;'}</p><div class="keypad">${keys}</div>`;
 }
 function txRow(t, who) {
-  return `<li class="tx"><span class="tx-ic">${t.emoji || '💰'}</span><div class="tx-m"><b>${esc(t.label)}</b><small>${fmtDay(t.day)}${who ? ' · ' + esc(who(t)) : ''}${t.note ? ' · ' + esc(t.note) : ''}</small></div><span class="amt ${t.cents < 0 ? 'neg' : 'pos'}">${fmtSigned(t.cents)}</span></li>`;
+  const paid = t.cat === 'donate' && (S.donations || []).some(d => d.id === t.donationId && d.payoutId);
+  return `<li class="tx"><span class="tx-ic">${t.emoji || '💰'}</span><div class="tx-m"><b>${esc(t.label)}${paid ? ' <span class="donated-badge">Donated</span>' : ''}</b><small>${fmtDay(t.day)}${who ? ' · ' + esc(who(t)) : ''}${t.note ? ' · ' + esc(t.note) : ''}</small></div><span class="amt ${t.cents < 0 ? 'neg' : 'pos'}">${fmtSigned(t.cents)}</span></li>`;
 }
 function txList(list, key, who) {
   const lim = ui.more[key] ? 60 : 8; const items = list.slice(0, lim).map(t => txRow(t, who)).join('');
@@ -485,11 +486,12 @@ function viewScan() {
 function kidTabs(k) {
   const tabs = [['home', '🏠', 'Home'], ['spend', '💸', 'Spend'], ['save', '🐷', 'Save'], ['give', '💛', 'Give'], ['grow', '🌱', 'Grow'], ['stmts', '📄', 'Stmt']];
   const waiting = E.waitingMoves(S, k.id).filter(m => E.moveReady(S, m)).length;
+  if (S.settings.giveOn === false) tabs.splice(3, 1);
   return `<nav class="tabs">${tabs.map(([id, ic, l]) => `<button class="${ui.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}"><span>${ic}</span>${l}${id === 'save' && waiting ? '<em class="badge">!</em>' : ''}</button>`).join('')}</nav>`;
 }
 function kidShell(inner) {
   const k = S.kids[ui.kid];
-  return `<div class="shell kid" style="--c:${k.color}"><header class="top"><button class="avatar-btn" data-act="pickEmoji" aria-label="Change my picture">${avatar(k)}</button><div><b>Hi ${k.name}!</b><small>${fmtDayLong(S.today)}</small></div><button class="pill" data-act="home">Log out</button></header>
+  return `<div class="shell kid" style="--c:${k.color}"><header class="top"><button class="avatar-btn" data-act="pickEmoji" aria-label="Change my picture">${avatar(k)}</button><div><b>Hi ${k.name}!</b><small>${fmtDayLong(S.today)}</small></div><button class="pill tour-btn" data-act="startTour" data-id="kid" aria-label="Take the tour">❓</button><button class="pill" data-act="home">Log out</button></header>
   <div class="content">${inner}</div>
   ${kidTabs(k)}</div>`;
 }
@@ -509,19 +511,19 @@ function kidHome(k) {
   const splitCtl = peek ? '' : `<p class="split-say">How it splits<small> Tap + for more Save, − for more Spend</small></p>
    <div class="split"><button class="round" data-act="split" data-d="-10" aria-label="Less to Save">−</button><div class="split-bar"><i style="width:${k.savePct}%"></i></div><button class="round" data-act="split" data-d="10" aria-label="More to Save">+</button></div>`;
   return `${peek ? '' : note}
-  <section class="total"><small>${peek ? esc(k.name) + "'s money" : 'All my money'}</small><div class="big">${fmt(sp + sv)}</div>${earned ? `<p class="quiet">includes ${fmt(earned)} interest</p>` : ''}</section>
-  <button class="bucket save wide" data-act="tab" data-t="save"><span class="b-ic">🐷</span><span class="b-copy"><small>Save</small><em>for later</em></span><div class="num">${fmt(sv)}</div></button>
+  <section class="total" data-tour="k-total"><small>${peek ? esc(k.name) + "'s money" : 'All my money'}</small><div class="big">${fmt(sp + sv)}</div>${earned ? `<p class="quiet">includes ${fmt(earned)} interest</p>` : ''}</section>
+  <button class="bucket save wide" data-act="tab" data-t="save" data-tour="k-save"><span class="b-ic">🐷</span><span class="b-copy"><small>Save</small><em>for later</em></span><div class="num">${fmt(sv)}</div></button>
   <div class="grid2">
-   <button class="bucket spend" data-act="tab" data-t="spend"><span class="b-ic">💸</span><small>Spend</small><div class="num">${fmt(sp)}</div><em>for things I want now</em></button>
-   <button class="bucket giveb" data-act="tab" data-t="give"><span class="b-ic">💛</span><small>Give</small><div class="num">${fmt(give.total)}</div><em>for helping others</em></button>
+   <button class="bucket spend" data-act="tab" data-t="spend" data-tour="k-spend"><span class="b-ic">💸</span><small>Spend</small><div class="num">${fmt(sp)}</div><em>for things I want now</em></button>
+   ${S.settings.giveOn === false ? '' : `<button class="bucket giveb" data-tour="k-give" data-act="tab" data-t="give"><span class="b-ic">💛</span><small>Give</small><div class="num">${fmt(give.total)}</div><em>for helping others</em></button>`}
   </div>
   ${giftCard}${surprise}
   ${peek ? pKidTools(k) : ''}
-  <section class="card"><div class="card-h"><b>💵 ${peek ? 'Weekly allowance' : 'My weekly allowance'}</b></div>
-   <p class="muted">${fmt(S.settings.allowanceCents)} every ${E.DOWS[S.settings.allowanceDow]}. Next one: <b>${fmtDay(nd)}</b> (${dayWord(nd - S.today)})</p>
+  <section class="card" data-tour="k-allow"><div class="card-h"><b>💵 ${peek ? 'Weekly allowance' : 'My weekly allowance'}</b></div>
+   <p class="muted">${fmt(E.allowanceFor(S, k.id))} every ${E.DOWS[S.settings.allowanceDow]}. Next one: <b>${fmtDay(nd)}</b> (${dayWord(nd - S.today)})</p>
    ${splitCtl}
    <div class="split-nums"><span class="sp">💸 Spend <b>${fmt(split.spend)}</b></span><span class="sv">🐷 Save <b>${fmt(split.save)}</b></span></div></section>
-  <button class="card grow-jump" data-act="tab" data-t="grow"><div class="card-h"><b>🔮 ${peek ? 'What will ' + esc(k.name) + "'s money grow to?" : 'What will my money grow to?'}</b></div><p class="muted">See charts and a peek at 3, 6, and 12 months from now.</p></button>
+  <button class="card grow-jump" data-act="tab" data-t="grow" data-tour="k-grow"><div class="card-h"><b>🔮 ${peek ? 'What will ' + esc(k.name) + "'s money grow to?" : 'What will my money grow to?'}</b></div><p class="muted">See charts and a peek at 3, 6, and 12 months from now.</p></button>
   <section class="card"><div class="card-h"><b>Latest</b></div>${txList(kidTxs(k.id), 'home-' + k.id)}</section>`;
 }
 function kidSpend(k) {
@@ -541,11 +543,11 @@ function kidSave(k) {
     return ready ? `<li class="move ready"><div class="m-top"><b>${peek ? 'Ready — waiting for ' + k.name + ' to confirm ' + fmt(m.cents) + ' to Spend' : '🎉 Ready! Move ' + fmt(m.cents) + ' to Spend?'}</b><small>${peek ? 'Asked' : 'You asked'} on ${fmtDayShort(m.startDay)}. It kept earning interest while it waited.</small></div>${peek ? '' : '<div class="actions"><button class="btn primary" data-act="confirmMove" data-m="' + m.id + '">Yes, move it</button><button class="btn" data-act="cancelMove" data-m="' + m.id + '">Keep it saved</button></div>'}</li>`
       : `<li class="move"><div class="m-top"><b>⏳ ${fmt(m.cents)} on its way to Spend</b><span class="count"><b>${left}</b> ${left === 1 ? 'day' : 'days'} to go</span></div><div class="bar"><i style="width:${pct}%"></i></div><small>Ready on ${fmtDay(m.readyDay)}. It stays in Save and keeps earning until then.</small>${peek ? '' : `<button class="link" data-act="cancelMove" data-m="${m.id}">Never mind, cancel</button>`}</li>`; }).join('');
   const earned = E.interestEarned(S, k.id, 'save');
-  return `<section class="hero save"><small>🐷 Save</small><div class="big">${fmt(sv)}</div>${earned ? `<p class="quiet">Interest so far ${fmt(earned)}</p>` : ''}</section>
+  return `<section class="hero save" data-tour="k-savehero"><small>🐷 Save</small><div class="big">${fmt(sv)}</div>${earned ? `<p class="quiet">Interest so far ${fmt(earned)}</p>` : ''}</section>
   <section class="card"><div class="card-h"><b>🎯 ${peek ? 'Goals' : 'My goals'}</b>${peek ? '' : '<button class="pill" data-act="newGoal">+ New goal</button>'}</div><ul class="goals">${goals || `<li class="empty">${peek ? 'No goals yet' : 'Pick something to save for!'}</li>`}</ul></section>
   ${moves.length ? `<section class="card"><div class="card-h"><b>Moving money out</b></div><ul class="moves">${mv}</ul></section>` : ''}
   ${peek ? '' : `<div class="actions"><button class="btn primary" data-act="askMove" ${E.movableSave(S, k.id) <= 0 ? 'disabled' : ''}>⏳ Ask to move to Spend</button></div>
-  <p class="fine">Taking money out of Save needs a ${S.settings.coolingDays}-day wait so we don't buy on impulse. After the wait, you decide: move it or keep saving.</p>`}
+  ${S.settings.lockupOn === false || !S.settings.coolingDays ? '<p class="fine">You can move money from Save to Spend any time.</p>' : `<p class="fine" data-tour="k-lockup">Taking money out of Save needs a ${S.settings.coolingDays}-day wait so we don't buy on impulse. After the wait, you decide: move it or keep saving.</p>`}`}
   <section class="card"><div class="card-h"><b>Save history</b></div>${txList(kidTxs(k.id, 'save'), 'save-' + k.id)}</section>`;
 }
 
@@ -564,10 +566,12 @@ function kidGive(k) {
     return `<li class="env-card"><div class="m-top"><b>🎁 ${esc(e.title)}</b><span class="amt">${fmt(left)}</span></div><small>${esc(e.occasion)} · a surprise — don't tell ${esc(S.kids[e.forKid].name)}!</small>
       ${left > 0 ? (peek ? `<small class="muted">A surprise ${k.name} is holding for ${esc(S.kids[e.forKid].name)}</small>` : `<button class="btn primary small" data-act="askGift" data-e="${e.id}">Ask to spend this on a gift for ${esc(S.kids[e.forKid].name)}</button>`) : '<small class="muted">All used up</small>'}</li>`;
   }).join('');
-  const cards = (S.charities || []).map(c => { const ch = E.enrichCharity(c) || c; return `<button class="charity-card" data-act="openCharity" data-id="${esc(ch.id)}"><span class="g-ic">${ch.emoji}</span><b>${esc(ch.name)}</b>${ch.cause ? `<em class="cause-tag">${esc(ch.cause)}</em>` : ''}<small>${esc(ch.blurb)}</small></button>`; }).join('');
+  const cards = E.visibleCharities(S).map(c => { const ch = E.enrichCharity(c) || c; return `<button class="charity-card" data-act="openCharity" data-id="${esc(ch.id)}"><span class="g-ic">${ch.emoji}</span><b>${esc(ch.name)}</b>${ch.cause ? `<em class="cause-tag">${esc(ch.cause)}</em>` : ''}<small>${esc(ch.blurb)}</small></button>`; }).join('');
   const donLi = dons.map(d => {
     const capn = E.donationCaption(d, d.donatedBy || 'a grown-up');
-    if (d.status === 'pending') return `<li class="move"><div class="m-top"><b>${d.charityEmoji} ${esc(d.charityName)}</b><span class="amt">${fmt(d.cents + d.matchCents)}</span></div><small>${esc(capn)} · waiting for a grown-up to mark it donated</small></li>`;
+    if (d.status === 'pending') return `<li class="move"><div class="m-top"><b>${d.charityEmoji} ${esc(d.charityName)}</b><span class="amt">${fmt(d.cents + d.matchCents)}</span></div><small>${esc(capn)} · waiting for a grown-up to say yes</small></li>`;
+    if (d.status === 'donated' && d.payoutId) return `<li class="tx delivered"><span class="tx-ic">💛</span><div class="tx-m"><b>${esc(d.charityName)} <span class="donated-badge">Donated</span></b><small>Your gift was delivered 💛 · ${esc(capn)} · ${fmtDayShort(d.paidDay || d.donatedDay || d.day)}</small></div><span class="amt">${fmt(d.cents + (d.matchCents || 0))}</span></li>`;
+    if (d.status === 'donated') return `<li class="tx"><span class="tx-ic">⏳</span><div class="tx-m"><b>${esc(d.charityName)}</b><small>A grown-up said yes — your gift is on its way · ${esc(capn)}</small></div><span class="amt">${fmt(d.cents + (d.matchCents || 0))}</span></li>`;
     return `<li class="tx"><span class="tx-ic">${d.status === 'donated' ? '✅' : '💛'}</span><div class="tx-m"><b>${esc(d.charityName)}</b><small>${d.status === 'donated' ? esc(capn) : 'Cancelled'} · ${fmtDayShort(d.donatedDay || d.day)}</small></div><span class="amt">${fmt(d.cents + (d.matchCents || 0))}</span></li>`;
   }).join('');
   const matchSay = (S.settings.matchBps || 0) === 0
@@ -577,13 +581,15 @@ function kidGive(k) {
     const left = E.envBalance(S, e.id);
     return `<li class="env-card"><div class="m-top"><b>🎁 ${esc(e.title)}</b><span class="amt">${fmt(left)}</span></div><small>${esc(e.occasion)} · ${esc(S.kids[e.kid].name)} is holding this as a surprise — ${esc(k.name)} doesn't see it</small></li>`;
   }).join('');
-  return `<section class="hero giveh"><small>💛 Give</small><div class="big">${fmt(give.total)}</div><p>${peek ? esc(k.name) + ' put in' : 'You put in'} <b>${fmt(give.fromKid)}</b> · family put in <b>${fmt(give.fromParent)}</b> · doesn't earn interest</p></section>
+  const fresh = dons.filter(d => d.payoutId && S.today - (d.paidDay || 0) <= 14);
+  const deliveredNote = fresh.length ? `<p class="delivered-note" role="status">🎉 Your gift was delivered 💛 <span>${fresh.map(d => esc(d.charityName) + ' · ' + fmt(d.cents + (d.matchCents || 0))).join(' · ')}</span></p>` : '';
+  return `${deliveredNote}<section class="hero giveh"><small>💛 Give</small><div class="big">${fmt(give.total)}</div><p>${peek ? esc(k.name) + ' put in' : 'You put in'} <b>${fmt(give.fromKid)}</b> · family put in <b>${fmt(give.fromParent)}</b> · doesn't earn interest</p></section>
   <p class="est">${matchSay}</p>
   ${peek ? '' : `<div class="actions"><button class="btn" data-act="toGive" data-from="spend" ${bal(k.id, 'spend') <= 0 ? 'disabled' : ''}>Move from Spend</button><button class="btn" data-act="toGive" data-from="save" ${E.movableSave(S, k.id) <= 0 ? 'disabled' : ''}>Move from Save</button></div>
-  <p class="fine">You can also give straight from Spend or Save when you pick a place — Save does not have a 14-day wait when it's for giving.</p>`}
+  <p class="fine">You can also give straight from Spend or Save when you pick a place${S.settings.lockupOn !== false && S.settings.coolingDays && S.settings.giveFromSaveExempt === false ? '. Save has a ' + S.settings.coolingDays + '-day wait first, even for giving.' : ' — Save does not have a wait when it\'s for giving.'}</p>`}
   ${gifts.length ? `<section class="card"><div class="card-h"><b>🎁 ${peek ? 'Gift envelopes ' + k.name + ' is holding' : "Gift envelopes I'm holding"}</b></div><ul class="envs">${giftCards}</ul></section>` : ''}
   ${hiddenCards ? `<section class="card"><div class="card-h"><b>🎁 Surprises for ${esc(k.name)}</b></div><p class="muted">${k.name} can't see these.</p><ul class="envs">${hiddenCards}</ul></section>` : ''}
-  <section class="card"><div class="card-h"><b>Pick a place to give</b></div>
+  <section class="card" data-tour="k-charities"><div class="card-h"><b>Pick a place to give</b></div>
     <p class="muted">Tap a card to learn what they do, then give from Spend, Save, or your Give envelope.</p>
     <div class="charity-grid">${cards || '<p class="empty">A grown-up needs to add places to give in settings.</p>'}</div>
     <ul class="txs" style="margin-top:12px">${donLi || '<li class="empty">You haven\'t picked a donation yet</li>'}</ul>
@@ -720,12 +726,132 @@ function pendingItems(kidId) {
   const moves = S.moves.filter(m => m.status === 'waiting' && (!kidId || m.kid === kidId));
   const spendCard = r => { const k = S.kids[r.kid]; return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants ${fmt(r.cents)} for “${esc(r.what)}”</b><small>Asked ${fmtDay(r.day)} · Spend has ${fmt(bal(k.id, 'spend'))}</small></div><div class="actions tight"><button class="btn primary small" data-act="decide" data-r="${r.id}" data-ok="1">Approve</button><button class="btn small" data-act="decide" data-r="${r.id}" data-ok="0">Not now</button></div></li>`; };
   const giftCard = r => { const k = S.kids[r.kid], who = S.kids[r.forKid]; const env = (S.envelopes || []).find(e => e.id === r.envId); return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants ${fmt(r.cents)} from “${esc(env ? env.title : 'Gift')}” for “${esc(r.what)}”</b><small>Gift for ${who.name} · envelope has ${fmt(E.envBalance(S, r.envId))} · ${fmtDay(r.day)}</small></div><div class="actions tight"><button class="btn primary small" data-act="decide" data-r="${r.id}" data-ok="1">Approve</button><button class="btn small" data-act="decide" data-r="${r.id}" data-ok="0">Not now</button></div></li>`; };
-  const donCard = d => { const k = S.kids[d.kid]; return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants to give to ${d.charityEmoji} ${esc(d.charityName)}</b><small>${esc(E.donationCaption(d, ui.parent.name))} · mark Donated after you give the money for real</small></div><div class="actions tight"><button class="btn primary small" data-act="decideDon" data-d="${d.id}" data-ok="1">Mark donated</button><button class="btn small" data-act="decideDon" data-d="${d.id}" data-ok="0">Cancel</button></div></li>`; };
+  const donCard = d => { const k = S.kids[d.kid]; return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants to give to ${d.charityEmoji} ${esc(d.charityName)}</b><small>${esc(E.donationCaption(d, ui.parent.name))} · you'll pay it from the Ready to donate list</small></div><div class="actions tight"><button class="btn primary small" data-act="decideDon" data-d="${d.id}" data-ok="1">Approve</button><button class="btn small" data-act="decideDon" data-d="${d.id}" data-ok="0">Cancel</button></div></li>`; };
   const moveRow = m => { const k = S.kids[m.kid]; return `<li class="tx quiet-move"><span class="tx-ic">⏳</span><div class="tx-m"><b>${k.name}: ${fmt(m.cents)} Save → Spend</b><small>${E.moveReady(S, m) ? 'Ready — waiting for ' + k.name + ' to confirm' : plural(E.moveDaysLeft(S, m), 'day') + ' left in the wait'}</small></div></li>`; };
   const actionRows = spendPend.map(spendCard).join('') + giftPend.map(giftCard).join('') + donPend.map(donCard).join('');
   const moveRows = moves.map(moveRow).join('');
   if (!actionRows && !moveRows) return '';
   return `<section class="pending-sec"><h2 class="h2">Waiting for you</h2><ul class="txs preqs">${actionRows}${moveRows}</ul></section>`;
+}
+// ---------- tours ----------
+const TOUR_KEY = 'piggy-bank-tour-v1';
+const PARENT_STEPS = [
+  { ptab: 'overview', title: 'Welcome to your family bank 👋', text: "A quick tour of where things are. It takes about a minute, and you can replay it any time in Settings." },
+  { sel: '.parent-total', ptab: 'overview', title: "Everyone's money", text: "The total across all your kids. Tap a kid below to open their Spend, Save and Give jars, history and goals.", when: () => kidList().length },
+  { sel: '.kidcards .pkid', ptab: 'overview', title: 'Each kid', text: "💸 Spend is for now, 🐷 Save grows with interest, 💛 Give is for helping others.", when: () => kidList().length },
+  { sel: '.parent-acts-card', ptab: 'overview', title: 'Adding money', text: "Deposit extra money, log chores, or add a gift envelope. Withdraw takes money out, and Add to Give fills a kid's Give jar.", when: () => kidList().length },
+  { sel: '[data-tour=ready]', ptab: 'overview', title: 'Ready to donate', text: "When a kid gives and you say yes, the gift waits here. Tap Pay out: we open the charity's page with the amount filled in. You pay there, then tell us it's done." },
+  { sel: '[data-tour=rules-allow]', ptab: 'settings', title: 'Allowance', text: "Pick the weekly amount, the day and the time, for everyone or a different amount for each kid. The bank pays by itself." },
+  { sel: '[data-tour=rules-interest]', ptab: 'settings', title: 'Interest', text: "Spend earns a yearly rate and Save earns a monthly rate. The bonus rate is a head start: it applies until a kid has earned the amount you choose, then the regular Save rate takes over. New rates only apply going forward." },
+  { sel: '[data-tour=rules-lockup]', ptab: 'settings', title: 'Save lockup', text: "Money in Save waits before it can move to Spend, then the kid decides. You choose how many days, or turn it off. Giving from Save can skip the wait.", },
+  { sel: '[data-tour=charities]', ptab: 'settings', title: 'Charities', text: "Choose which places kids can give to in Money rules, and add your own here." },
+  { sel: '[data-tour=grownups]', ptab: 'settings', title: 'Invite your spouse', text: "Send an invite by email, share a link, or show a QR code. They sign in with Apple or Google and see the same family bank.", when: () => isReal() },
+  { sel: '[data-tour=devices]', ptab: 'settings', title: "Set up a kid's device", text: "Show a QR code on your kid's iPad or phone. After that, they log in there with their own PIN." },
+  { ptab: 'overview', title: "You're all set 🎉", text: "Replay this any time from Settings → Take the tour." },
+];
+const KID_STEPS = [
+  { tab: 'home', title: 'Welcome to your bank! 🐷', text: "Let's take a quick look at how it works. It's easy!" },
+  { sel: '[data-tour=k-total]', tab: 'home', title: 'All my money', text: "This is all of your money added up." },
+  { sel: '[data-tour=k-spend]', tab: 'home', title: '💸 Spend', text: "Spend is for things you want right now, like a toy or a treat. Ask a grown-up first." },
+  { sel: '[data-tour=k-save]', tab: 'home', title: '🐷 Save', text: "Save is for later. Money in here grows all by itself!" },
+  { sel: '[data-tour=k-savehero]', tab: 'save', title: 'What is interest?', text: "Interest is money your money earns! Each month the bank adds a little extra to your Save jar. The more you save, the more it grows." },
+  { sel: '[data-tour=k-lockup]', tab: 'save', title: 'The Save wait ⏳', text: "Taking money out of Save means waiting a few days first. That helps you think: do I really want it? Then you choose.", when: () => S.settings.lockupOn !== false && S.settings.coolingDays > 0 },
+  { sel: '[data-tour=k-give]', tab: 'home', title: '💛 Give', text: "Give is for helping others. You can give to a charity you care about.", when: () => S.settings.giveOn !== false },
+  { sel: '[data-tour=k-charities]', tab: 'give', title: 'Pick a place to give', text: "Tap a card to learn what they do. A grown-up says yes and sends your gift. Then you'll see “Your gift was delivered 💛”.", when: () => S.settings.giveOn !== false },
+  { sel: '[data-tour=k-allow]', tab: 'home', title: '💵 Allowance', text: "Your allowance shows up every week. You choose how much goes to Save and how much to Spend." },
+  { tab: 'home', title: "That's it! 🎉", text: "Tap the ❓ at the top any time to see this again." },
+];
+const tourSeenLocal = id => { const m = getJSON(TOUR_KEY) || {}; return !!(m[id] || m.__all); };
+const tourKeyFor = role => role === 'kid' ? 'kid:' + ui.kid : 'parent:' + (ui.parent && ui.parent.id);
+const tourSeen = role => tourSeenLocal(tourKeyFor(role)) || !!(S.prefs && S.prefs.tourSeen);
+function markTourSeen(role) {
+  const key = tourKeyFor(role);
+  setJSON(TOUR_KEY, { ...(getJSON(TOUR_KEY) || {}), [key]: true });
+  S.prefs = { ...(S.prefs || {}), tourSeen: true };
+  if (isReal() && sess) apiCall('setPref', { token: sess.token, args: { key: 'tourSeen', value: true } }).catch(() => {});
+}
+function startTour(role) {
+  closeSheet();
+  const steps = (role === 'kid' ? KID_STEPS : PARENT_STEPS);
+  ui.tour = { role, steps, i: -1 };
+  tourGo(1);
+}
+function tourGo(dir) {
+  const T = ui.tour; if (!T) return;
+  let i = T.i + dir;
+  for (; i >= 0 && i < T.steps.length; i += dir) {
+    const st = T.steps[i];
+    if (st.when && !st.when()) continue;
+    if (st.ptab && ui.screen === 'parent' && (ui.ptab !== st.ptab || ui.pKid)) { ui.ptab = st.ptab; ui.pKid = null; render(); }
+    if (st.tab && ui.screen === 'kid' && ui.tab !== st.tab) { ui.tab = st.tab; ui.stmt = null; ui.charity = null; render(); }
+    if (st.sel && !document.querySelector(st.sel)) continue;
+    break;
+  }
+  if (i < 0) { T.i = 0; i = 0; }
+  if (i >= T.steps.length) return endTour(true);
+  T.i = i; drawTour(true);
+}
+function endTour(done) {
+  const T = ui.tour; if (!T) return;
+  ui.tour = null; $('#tour-root').innerHTML = '';
+  markTourSeen(T.role);
+  if (T.role === 'kid' && ui.screen === 'kid') { ui.tab = 'home'; render(); }
+  if (T.role === 'parent' && ui.screen === 'parent') { ui.ptab = 'overview'; render(); }
+  scrollTo(0, 0);
+}
+function drawTour(scroll) {
+  const T = ui.tour, root = $('#tour-root'); if (!T) { root.innerHTML = ''; return; }
+  const st = T.steps[T.i]; if (!st) return;
+  const el = st.sel ? document.querySelector(st.sel) : null;
+  if (el && scroll) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const vis = T.steps.filter(s => !s.when || s.when());
+  const n = vis.indexOf(st) + 1;
+  const last = vis.indexOf(st) === vis.length - 1, first = vis.indexOf(st) === 0;
+  const r = el ? el.getBoundingClientRect() : null;
+  const pad = 6;
+  const spot = r ? `<div class="tour-spot" style="top:${r.top - pad}px;left:${r.left - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>` : '<div class="tour-dim"></div>';
+  root.innerHTML = `<div class="tour-layer" role="dialog" aria-modal="true" aria-label="Tour">${spot}
+   <div class="tour-card" id="tour-card"><div class="tour-n">${n} of ${vis.length}</div><b>${esc(st.title)}</b><p>${esc(st.text)}</p>
+    <div class="tour-btns"><button class="link" data-act="tourSkip">Skip</button><span class="sp"></span>${first ? '' : '<button class="btn small" data-act="tourBack">Back</button>'}<button class="btn primary small" data-act="tourNext">${last ? 'Done' : 'Next'}</button></div></div></div>`;
+  const card = $('#tour-card'); const vh = innerHeight, vw = innerWidth;
+  const cw = Math.min(340, vw - 24); card.style.width = cw + 'px';
+  const ch = card.offsetHeight;
+  let top, left = Math.max(12, Math.min(vw - cw - 12, r ? r.left + r.width / 2 - cw / 2 : (vw - cw) / 2));
+  if (!r) top = Math.max(12, (vh - ch) / 2);
+  else if (r.bottom + pad + 12 + ch < vh - 8) top = r.bottom + pad + 12;
+  else if (r.top - pad - 12 - ch > 8) top = r.top - pad - 12 - ch;
+  else top = Math.max(12, vh - ch - 12);
+  card.style.top = top + 'px'; card.style.left = left + 'px';
+  const nb = card.querySelector('[data-act=tourNext]'); if (nb) nb.focus({ preventScroll: true });
+}
+let tourTimer = null;
+function maybeAutoTour() {
+  if (ui.tour || tourTimer) return;
+  let role = null;
+  if (ui.screen === 'kid' && ui.tab === 'home' && ui.kid && S.kids[ui.kid]) role = 'kid';
+  else if (ui.screen === 'parent' && ui.ptab === 'overview' && !ui.pKid && ui.parent && kidList().length) role = 'parent';
+  if (!role || tourSeen(role) || ui.sheetOpen) return;
+  tourTimer = setTimeout(() => { tourTimer = null; if (!ui.tour && !$('#sheet-root').innerHTML && ((role === 'kid' && ui.screen === 'kid' && ui.tab === 'home') || (role === 'parent' && ui.screen === 'parent' && ui.ptab === 'overview' && !ui.pKid)) && !tourSeen(role)) startTour(role); }, 600);
+}
+function tourCard() {
+  return `<section class="card"><div class="card-h"><b>Take the tour</b></div><p class="muted">A quick walk through the screens. Kids have their own tour with the ❓ button.</p><button class="btn wide" data-act="startTour" data-id="parent">🧭 Take the tour</button></section>`;
+}
+function showPayConfirm() {
+  const pc = ui.payConfirm; if (!pc) return;
+  sheet(`<div class="sheet-h"><b>Did you finish giving?</b><button class="x" data-act="paidNot" aria-label="Close">×</button></div>
+   <p class="pay-q">Did you complete the <b>${fmt(pc.cents)}</b> donation to <b>${esc(pc.emoji || '💛')} ${esc(pc.name)}</b>?</p>
+   <p class="muted">${/^https:\/\/www\.every\.org\//.test(pc.url) ? 'We opened their page in a new tab with the amount filled in.' : 'We opened their page in a new tab. Enter ' + fmt(pc.cents) + ' there.'} You pay there; no money moves from this app.</p>
+   <div class="actions"><button class="btn primary" data-act="paidYes">Yes, mark paid</button><button class="btn" data-act="paidNot">Not yet</button></div>
+   <p class="fine"><a href="${esc(pc.url)}" target="_blank" rel="noopener">Open the donation page again</a></p>`);
+}
+function readyCard() {
+  const ready = E.readyToDonate(S);
+  const recent = (S.payouts || []).slice().sort((a, b) => b.id - a.id).slice(0, 4);
+  const rows = ready.map(r => `<li class="ready-row"><span class="g-ic">${esc(r.emoji || '💛')}</span><div class="tx-m"><b>${esc(r.name)}</b><small>${plural(r.count, 'gift')} from ${Object.keys(r.kids).map(id => esc(S.kids[id] ? S.kids[id].name : 'a kid')).join(' & ')}</small></div><span class="amt">${fmt(r.cents)}</span><button class="btn primary small" data-act="payOut" data-c="${esc(r.charityId)}">Pay out</button></li>`).join('');
+  const done = recent.map(p => `<li class="tx"><span class="tx-ic">${esc(p.charityEmoji || '💛')}</span><div class="tx-m"><b>${esc(p.charityName)} <span class="donated-badge">Donated</span></b><small>${fmtDayShort(p.day)} · paid by ${esc(p.by)}</small></div><span class="amt">${fmt(p.cents)}</span></li>`).join('');
+  return `<section class="card" data-tour="ready"><div class="card-h"><b>💛 Ready to donate</b></div>
+    ${rows ? `<ul class="ready-list">${rows}</ul><p class="fine">Pay out opens the charity's own donation page with the amount filled in. You pay there; nothing moves from this app. Then tell us it's done.</p>` : '<p class="muted">When your kids give and you approve it, the gift waits here. One tap opens the charity\'s page to pay.</p>'}
+    ${done ? `<div class="card-h sub"><b>Recently donated</b></div><ul class="txs">${done}</ul>` : ''}</section>`;
 }
 function pOverview() {
   const owed = kidList().reduce((a, k) => a + E.owedTotal(S, k.id), 0);
@@ -735,6 +861,7 @@ function pOverview() {
   return `<section class="total parent-total"><small>Together</small><div class="big">${fmt(owed)}</div></section>
   <div class="kidcards">${cards}</div>
   ${pendingItems()}
+  ${readyCard()}
   <section class="card parent-acts-card"><div class="actions parent-acts"><button class="btn" data-act="openDeposit">💵 Deposit</button><button class="btn" data-act="openChores">🧹 Chores</button><button class="btn" data-act="openGiftEnv">🎁 Gift envelope</button></div>
     <p class="fine acts-more"><button type="button" class="link" data-act="openWithdraw">Withdraw</button> · <button type="button" class="link" data-act="openAddGive">Add to Give</button></p></section>
   <section class="card"><div class="card-h"><b>Latest</b></div><ul class="txs">${feed.slice(0, ui.more.pfeed ? 40 : 8).map(t => txRow(t, x => S.kids[t.kid].name + (x.by && x.by !== S.kids[t.kid].name ? ' · ' + x.by : ''))).join('')}</ul>${!ui.more.pfeed ? '<button class="link" data-act="more" data-k="pfeed">Show more</button>' : ''}</section>`;
@@ -816,7 +943,7 @@ function realSettings() {
   return `<h2 class="h2">Family</h2>
   <section class="card"><div class="card-h"><b>Kids</b><button class="pill" data-act="addKidSheet">+ Add a kid</button></div>
     <ul class="kid-list">${kids || '<li class="muted">No kids yet.</li>'}</ul><p class="fine">Edit changes a kid's name, picture, color, or PIN.</p></section>
-  <section class="card"><div class="card-h"><b>Grown-ups</b><button class="pill" data-act="inviteSheet">+ Invite</button></div>
+  <section class="card" data-tour="grownups"><div class="card-h"><b>Grown-ups</b><button class="pill" data-act="inviteSheet">+ Invite</button></div>
     <ul class="kid-list">${parents}</ul><p class="fine">Grown-ups sign in with Apple or Google. Invite your spouse so they can sign in too.</p></section>
   ${signInMethodsCard()}
   <section class="card"><h3>⏰ Automatic money</h3><p class="muted">The bank pays allowance on ${E.DOWS[S.settings.allowanceDow]}s at ${S.settings.allowanceHour || 8}:00 and interest on the 1st, by itself. Safe to check anytime:</p><button class="btn wide" data-act="jobsDry">🧪 Check what's due (dry run)</button></section>`;
@@ -848,25 +975,69 @@ function deviceLine() {
   const host = (() => { try { return new URL(apiBase()).host; } catch (e) { return '?'; } })();
   return `Connected to ${esc(ui.familyName || 'our family bank')} <span class="muted">(${esc(host)}${dev && dev.deviceToken ? ', kids can log in here' : ''})</span>.`;
 }
+const hourLabel = h => (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM');
+const pctStr = b => String(+(b / 100).toFixed(2));
+function rulesPreviewText(v) {
+  const first = v.teaserOn ? v.teaser : v.after;
+  const sv = c => fmt(E.roundDiv(10000 * c, 10000));
+  const spend = fmt(E.roundDiv(10000 * v.spend, 120000));
+  return `At these rates $100 in Save earns about ${sv(first)} a month${v.teaserOn ? ' while the bonus lasts, then ' + sv(v.after) : ''}. $100 in Spend earns about ${spend} a month.`;
+}
+function moneyRulesCard() {
+  const s = S.settings;
+  const sw = (name, on, label) => `<label class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="knob"></span><span class="sw-l">${label}</span></label>`;
+  const row = (label, hint, ctl) => `<div class="rule-row"><div class="rule-l"><b>${label}</b><small>${hint}</small></div><div class="rule-c">${ctl}</div></div>`;
+  const kidRows = kidList().map(k => row(esc(k.name) + "'s allowance", 'Leave blank to use the family amount.', `<div class="amt-in"><span>$</span><input name="ka_${esc(k.id)}" inputmode="decimal" placeholder="${(s.allowanceCents / 100).toFixed(2)}" value="${Number.isInteger((s.kidAllowance || {})[k.id]) ? (s.kidAllowance[k.id] / 100).toFixed(2) : ''}"></div>`)).join('');
+  const chRows = (S.charities || []).map(c => `<label class="check"><input type="checkbox" name="ch_${esc(c.id)}" ${(s.hiddenCharities || []).includes(c.id) ? '' : 'checked'}> ${c.emoji} ${esc(c.name)}</label>`).join('');
+  const v = { teaserOn: s.teaserOn !== false, teaser: s.saveTeaserBps, after: s.saveAfterBps, spend: s.spendAprBps };
+  return `<section class="card rules" data-tour="rules"><div class="card-h"><b>Money rules</b></div>
+   <p class="muted">Changes start now and never rewrite what's already in anyone's history.</p>
+   <form data-form="rules" class="form rules-form">
+    <div class="rule-group" data-tour="rules-allow"><h4>💵 Allowance</h4>
+     ${row('Weekly amount', 'Paid to each kid, split by their Save %.', `<div class="amt-in"><span>$</span><input name="allow" inputmode="decimal" value="${(s.allowanceCents / 100).toFixed(2)}"></div>`)}
+     ${row('Day', 'The bank pays by itself.', `<select name="dow">${E.DOWS.map((d, i) => `<option value="${i}" ${s.allowanceDow === i ? 'selected' : ''}>${d}</option>`).join('')}</select>`)}
+     ${row('Time', 'Pacific Time.', `<select name="hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${(s.allowanceHour ?? 8) === h ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select>`)}
+     ${kidRows}</div>
+    <div class="rule-group" data-tour="rules-interest"><h4>🌱 Interest</h4>
+     ${row('Spend', 'A yearly rate, paid monthly (÷ 12).', `<div class="amt-in"><input name="spend" inputmode="decimal" value="${pctStr(s.spendAprBps)}"><span>% / year</span></div>`)}
+     ${row('Save', 'Paid on the 1st of each month.', `<div class="amt-in"><input name="after" inputmode="decimal" value="${pctStr(s.saveAfterBps)}"><span>% / month</span></div>`)}
+     ${row('Bonus interest', 'A higher Save rate to get kids started.', sw('teaserOn', v.teaserOn, 'On'))}
+     ${row('Bonus rate', 'Used until the bonus ends.', `<div class="amt-in"><input name="teaser" inputmode="decimal" value="${pctStr(s.saveTeaserBps)}"><span>% / month</span></div>`)}
+     ${row('Bonus ends at', 'Total Save interest a kid has earned. After that, the regular Save rate.', `<div class="amt-in"><span>$</span><input name="cap" inputmode="decimal" value="${(s.teaserCapCents / 100).toFixed(2)}"></div>`)}
+     <p class="rule-preview" id="rules-preview">${rulesPreviewText(v)}</p></div>
+    <div class="rule-group" data-tour="rules-lockup"><h4>⏳ Save lockup</h4>
+     ${row('Lockup', 'Money leaving Save for Spend has to wait, then the kid decides.', sw('lockupOn', s.lockupOn !== false, 'On'))}
+     ${row('Days', '0 to 90.', `<div class="amt-in"><input name="cool" inputmode="numeric" value="${s.coolingDays}"><span>days</span></div>`)}
+     ${row('Giving skips it', 'Kids can give from Save with no wait.', sw('exempt', s.giveFromSaveExempt !== false, 'On'))}</div>
+    <div class="rule-group" data-tour="rules-give"><h4>💛 Giving</h4>
+     ${row('Give jar', 'Turn it off to hide giving from kids.', sw('giveOn', s.giveOn !== false, 'On'))}
+     ${row('Match', 'What you add when a kid donates their own money.', `<select name="match">${[[0, 'Off'], [5000, '0.5×'], [10000, '1× (dollar for dollar)'], [20000, '2×']].map(([x, l]) => `<option value="${x}" ${s.matchBps === x ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
+     ${row('Match cap', 'Per kid, per month. $0 means no cap.', `<div class="amt-in"><span>$</span><input name="mcap" inputmode="decimal" value="${((s.matchCapCents || 0) / 100).toFixed(2)}"></div>`)}
+     <div class="rule-l"><b>Places kids can give</b><small>Uncheck to hide one from kids.</small></div><div class="check-list">${chRows}</div></div>
+    <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save money rules</button></form></section>`;
+}
+function readRules(fd) {
+  const num = (n, f, label) => { const v = f(String(fd.get(n) || '').trim()); if (v === null) throw new Error('Check “' + label + '” — use a plain number like 5 or 0.8'); return v; };
+  const kidAllowance = {};
+  for (const k of kidList()) { const raw = String(fd.get('ka_' + k.id) || '').trim(); if (raw !== '') { const c = E.parseCents(raw); if (c === null) throw new Error('Check ' + k.name + '’s allowance.'); kidAllowance[k.id] = c; } }
+  const cool = parseInt(String(fd.get('cool') || ''), 10);
+  if (!Number.isInteger(cool) || cool < 0 || cool > 90) throw new Error('Lockup days: a number from 0 to 90.');
+  const mcapRaw = String(fd.get('mcap') || '').trim(); const mcap = mcapRaw === '' ? 0 : E.parseCents(mcapRaw);
+  if (mcap === null) throw new Error('Match cap should be like 20 or 0');
+  return { allowanceCents: num('allow', E.parseCents, 'Weekly amount'), allowanceDow: +fd.get('dow'), allowanceHour: +fd.get('hour'),
+    spendAprBps: num('spend', E.parseBps, 'Spend interest'), saveAfterBps: num('after', E.parseBps, 'Save interest'), saveTeaserBps: num('teaser', E.parseBps, 'Bonus rate'), teaserCapCents: num('cap', E.parseCents, 'Bonus ends at'),
+    teaserOn: fd.get('teaserOn') === 'on', lockupOn: fd.get('lockupOn') === 'on', coolingDays: cool, giveFromSaveExempt: fd.get('exempt') === 'on', giveOn: fd.get('giveOn') === 'on',
+    matchBps: +fd.get('match'), matchCapCents: mcap, kidAllowance, hiddenCharities: (S.charities || []).filter(c => fd.get('ch_' + c.id) !== 'on').map(c => c.id) };
+}
 function pSettings() {
   const s = S.settings, pc = b => (b / 100).toString();
-  const devices = canPairQr() ? `<section class="card"><div class="card-h"><b>Kid devices</b></div>
+  const devices = canPairQr() ? `<section class="card" data-tour="devices"><div class="card-h"><b>Kid devices</b></div>
     <p class="muted">Show a QR code that a kid's phone or iPad can scan. After that, kids log in there with their PIN. The code works for 5 minutes and only once.</p>
     <button class="btn primary wide" data-act="addDevice">📱 Set up a kid's device</button></section>` : '';
-  return `${themeBlock()}
+  return `${tourCard()}${themeBlock()}
   ${deviceSettingsCard()}
-  ${devices}<section class="card"><form data-form="settings" class="form">
-   <label>Weekly allowance (each kid)</label><div class="amt-in"><span>$</span><input name="allow" inputmode="decimal" value="${(s.allowanceCents / 100).toFixed(2)}"></div>
-   <label>Allowance day</label><select name="dow">${E.DOWS.map((d, i) => `<option value="${i}" ${s.allowanceDow === i ? 'selected' : ''}>${d}</option>`).join('')}</select>
-   <label>Spend interest (per year, paid monthly at ÷12)</label><div class="amt-in"><input name="spend" inputmode="decimal" value="${pc(s.spendAprBps)}"><span>% / year</span></div>
-   <label>Save bonus rate (per month)</label><div class="amt-in"><input name="teaser" inputmode="decimal" value="${pc(s.saveTeaserBps)}"><span>% / month</span></div>
-   <label>Bonus ends after a kid earns this much Save interest</label><div class="amt-in"><span>$</span><input name="cap" inputmode="decimal" value="${(s.teaserCapCents / 100).toFixed(2)}"></div>
-   <label>Save rate after the bonus (per month)</label><div class="amt-in"><input name="after" inputmode="decimal" value="${pc(s.saveAfterBps)}"><span>% / month</span></div>
-   <label>Charity match (what you add when a kid donates their own money)</label>
-   <select name="match">${[[0,'Off — no match'],[5000,'0.5×  (they give $10, you add $5)'],[10000,'1×  (dollar for dollar)'],[20000,'2×  (they give $10, you add $20)']].map(([v,l]) => `<option value="${v}" ${s.matchBps === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-   <label>Match cap per kid, per month <small>($0 = no cap)</small></label><div class="amt-in"><span>$</span><input name="mcap" inputmode="decimal" value="${((s.matchCapCents || 0) / 100).toFixed(2)}"></div>
-   <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save settings</button></form></section>${isReal() ? realSettings() : ''}
-  <section class="card"><div class="card-h"><b>Places to give</b><button class="pill" data-act="editCharity">+ Add</button></div>
+  ${devices}${moneyRulesCard()}${isReal() ? realSettings() : ''}
+  <section class="card" data-tour="charities"><div class="card-h"><b>Places to give</b><button class="pill" data-act="editCharity">+ Add</button></div>
     <p class="muted">Kids see a short description and what a gift can do. Official sites are linked for grown-ups.</p>
     <ul class="charity-admin">${(S.charities || []).map(c => { const ch = E.enrichCharity(c) || c; return `<li class="env-card"><div class="m-top"><b>${ch.emoji} ${esc(ch.name)}</b><span><button class="link" data-act="editCharity" data-id="${esc(ch.id)}">Edit</button> <button class="link" data-act="delCharity" data-id="${esc(ch.id)}">Remove</button></span></div><small>${ch.cause ? esc(ch.cause) + ' · ' : ''}${esc(ch.blurb)}${ch.url ? ` · <a href="${esc(ch.url)}" target="_blank" rel="noopener">${esc((() => { try { return new URL(ch.url).host.replace(/^www\./,''); } catch (e) { return 'Official site'; } })())}</a>` : ''}</small></li>`; }).join('')}</ul>
   </section>
@@ -975,7 +1146,7 @@ const DEMO = {
   deposit: a => E.deposit(S, { ...a, note: a.memo, by: ui.parent.name }), withdraw: a => E.withdraw(S, { ...a, note: a.memo, by: ui.parent.name }),
   decideRequest: a => E.decideRequest(S, a.id, a.approve, ui.parent.name, a.note), decideDonate: a => E.decideDonate(S, a.id, a.donate, ui.parent.name),
   addGiftEnvelope: a => E.addGiftEnvelope(S, { ...a, by: ui.parent.name }), addToGive: a => E.addToGive(S, { ...a, by: ui.parent.name }),
-  updateSettings: a => E.updateSettings(S, a.patch), upsertCharity: a => E.upsertCharity(S, a), removeCharity: a => E.removeCharity(S, a.id),
+  updateSettings: a => E.updateSettings(S, a.patch), markPaid: a => E.markPaid(S, { ...a, by: ui.parent.name }), upsertCharity: a => E.upsertCharity(S, a), removeCharity: a => E.removeCharity(S, a.id),
   setKidEmoji: a => E.setKidEmoji(S, ui.kid, a.emoji),
 };
 async function act(name, args) {
@@ -1060,6 +1231,10 @@ const forms = {
     ui.pMoney = { kid: args.kid, action: a }; await act(a === 'deposit' ? 'deposit' : 'withdraw', args);
     closeSheet(); toast((a === 'deposit' ? 'Deposited ' : 'Withdrew ') + fmt(args.cents) + (a === 'deposit' ? ' for ' : ' from ') + S.kids[args.kid].name);
   },
+  async rules(fd) {
+    await act('updateSettings', { patch: readRules(fd) });
+    toast('Money rules saved ✓');
+  },
   async settings(fd) {
     const g = (n, f) => { const v = f(fd.get(n)); if (v === null) throw new Error('Check the numbers — use plain numbers like 5 or 0.8'); return v; };
     const capRaw = String(fd.get('mcap') || '').trim();
@@ -1130,6 +1305,10 @@ const A = {
   pickKid(el) { ui.kid = el.dataset.k; ui.screen = 'pin'; ui.pin = ''; ui.pinErr = ''; },
   parentLogin() { ui.screen = isReal() ? 'parentSignIn' : 'parentCode'; ui.pin = ''; ui.pinErr = ''; },
   async appleSignIn() { await appleSignIn(); },
+  startTour(el) { startTour(el.dataset.id === 'kid' ? 'kid' : 'parent'); return true; },
+  tourNext() { const T = ui.tour; if (!T) return true; tourGo(1); return true; },
+  tourBack() { tourGo(-1); return true; },
+  tourSkip() { endTour(false); return true; },
   async linkApple() { await linkApple(); },
   async setupNext(el) { ui.setupStep = el.dataset.to; if (ui.setupStep === 'invite' && !ui.inviteRec) { render(); ui.inviteRec = (await api('createInvite')).result; } scrollTo(0, 0); },
   setupFinish() { ui.screen = 'parent'; ui.ptab = 'overview'; ui.setupStep = ''; ui.inviteRec = null; scrollTo(0, 0); },
@@ -1170,7 +1349,21 @@ const A = {
   closeStmt() { ui.stmt = null; },
   print() { window.print(); return true; },
   async decide(el) { const ok = el.dataset.ok === '1'; const r = S.requests.find(x => x.id === +el.dataset.r); await act('decideRequest', { id: +el.dataset.r, approve: ok, note: ok ? '' : 'Maybe later!' }); toast(ok ? (r && r.kind === 'gift' ? 'Approved — taken from the gift envelope 🎁' : 'Approved — taken from Spend ✅') : 'Declined (kid sees “Not this time”)'); },
-  async decideDon(el) { const ok = el.dataset.ok === '1'; await act('decideDonate', { id: +el.dataset.d, donate: ok }); toast(ok ? 'Marked donated — match comes from you, not their balance' : 'Donation cancelled'); },
+  payOut(el) {
+    const cid = el.dataset.c; const r = E.readyToDonate(S).find(x => String(x.charityId) === String(cid)); if (!r) return true;
+    const ch = (S.charities || []).find(c => String(c.id) === String(cid)) || { id: cid };
+    const url = E.donateUrl(ch, r.cents);
+    ui.payConfirm = { charityId: cid, cents: r.cents, name: r.name, emoji: r.emoji, url };
+    try { window.open(url, '_blank', 'noopener'); } catch (e) {}
+    showPayConfirm(); return true;
+  },
+  async paidYes() {
+    const pc = ui.payConfirm; if (!pc) return true;
+    await act('markPaid', { charityId: pc.charityId, cents: pc.cents });
+    ui.payConfirm = null; closeSheet(); toast('Marked paid. Thank you for giving 💛'); return;
+  },
+  paidNot() { ui.payConfirm = null; closeSheet(); toast('No problem — it stays in Ready to donate'); return true; },
+  async decideDon(el) { const ok = el.dataset.ok === '1'; await act('decideDonate', { id: +el.dataset.d, donate: ok }); toast(ok ? 'Approved — it\'s in Ready to donate' : 'Donation cancelled'); },
   async decideSib(el) { const ok = el.dataset.ok === '1'; await act('decideSibling', { id: +el.dataset.r, accept: ok }); toast(ok ? 'Paid your sister 💌' : 'Okay, not this time'); },
   sibSend() { const sis = sister(ui.kid), max = bal(ui.kid, 'spend'); sheet(`<div class="sheet-h"><b>💌 Send to ${esc(sis.name)}</b><button class="x" data-act="closeSheet">×</button></div><form data-form="sibSend" class="form"><label>How much? <small>from Spend, instant</small></label>${amtField('amt', max)}<label>What's it for? <small>(optional)</small></label><input name="note" maxlength="40" placeholder="For sharing stickers"><p class="form-err" role="alert"></p><p class="info">This comes out of your Spend right away and shows up in ${esc(sis.name)}'s Spend.</p><button class="btn primary wide" type="submit">Send to ${esc(sis.name)}</button></form>`); return true; },
   sibAsk() { const sis = sister(ui.kid); sheet(`<div class="sheet-h"><b>💌 Ask ${esc(sis.name)} to pay you</b><button class="x" data-act="closeSheet">×</button></div><form data-form="sibAsk" class="form"><label>How much?</label>${amtField('amt', 2000)}<label>What for?</label><input name="what" maxlength="40" placeholder="Ice cream I bought you" required><p class="form-err" role="alert"></p><p class="fine">${esc(sis.name)} can accept or decline. A grown-up does not have to approve it.</p><button class="btn primary wide" type="submit">Send the ask</button></form>`); return true; },
@@ -1206,7 +1399,7 @@ const A = {
       <label>How much?</label><div id="don-amt">${amtField('amt', def[2])}</div>
       <p class="info" id="don-preview">${def[2] ? esc(preview(Math.min(def[2], 500) || def[2], def[0])) : ''}</p>
       <p class="form-err" role="alert"></p>
-      <p class="fine" id="don-note">${def[4]}. A grown-up marks it donated after they give for real. Grown-ups can match money you give from your own money.</p>
+      <p class="fine" id="don-note">${def[4]}. A grown-up says yes, then pays the charity for real. Grown-ups can match money you give from your own money.</p>
       <button class="btn primary wide" type="submit">Ask to donate</button></form>`);
     const form = document.querySelector('#sheet-root form[data-form=donate]');
     let lastFrom = def[0];
@@ -1226,7 +1419,7 @@ const A = {
       const p = document.getElementById('don-preview');
       const n = document.getElementById('don-note');
       if (p && c && c > 0) p.textContent = preview(c, from);
-      if (n) n.textContent = src[4] + '. A grown-up marks it donated after they give for real. Grown-ups can match money you give from your own money.';
+      if (n) n.textContent = src[4] + '. A grown-up says yes, then pays the charity for real. Grown-ups can match money you give from your own money.';
     };
     form.addEventListener('input', refresh);
     form.addEventListener('change', refresh);
@@ -1409,6 +1602,7 @@ function afterRender() {
   else if (ui.screen !== 'scan') stopScan();
   if (ui.screen === 'pin' || ui.screen === 'parentCode') focusPinInput();
   drawInviteQr(); drawGoogleButton();
+  if (ui.tour) drawTour(false); else maybeAutoTour();
 }
 async function startPair() {
   ui.busy = true; render();
@@ -1557,13 +1751,16 @@ document.addEventListener('click', e => {
   if (r && typeof r.then === 'function') { r.then(skip => { persist(); if (skip !== true) render(); }, err => { handleErr(err); persist(); render(); }); return; }
   persist(); if (r !== true) render();
 });
-document.addEventListener('change', e => { if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
+document.addEventListener('change', e => { const rf = e.target && e.target.closest && e.target.closest('form[data-form="rules"]'); if (rf) rf.dispatchEvent(new Event('input', { bubbles: true })); if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
 document.addEventListener('input', e => {
   if (e.target && e.target.id === 'pin-type') { onPinInput(e); return; }
+  const rf = e.target && e.target.closest && e.target.closest('form[data-form="rules"]');
+  if (rf) { try { const fd = new FormData(rf); const pv = document.getElementById('rules-preview'); const sp = E.parseBps(String(fd.get('spend') || '')), af = E.parseBps(String(fd.get('after') || '')), te = E.parseBps(String(fd.get('teaser') || '')); if (pv && sp !== null && af !== null && te !== null) pv.textContent = rulesPreviewText({ teaserOn: fd.get('teaserOn') === 'on', teaser: te, after: af, spend: sp }); } catch (x) {} return; }
   const el = e.target.closest('[data-act=projSave]'); if (!el) return;
   try { A.projSave(el); } catch (err) { toast(err.message, true); }
 });
-document.addEventListener('keydown', e => {
+window.addEventListener('resize', () => { if (ui.tour) drawTour(false); });
+document.addEventListener('keydown', e => { if (ui.tour) { if (e.key === 'Escape') endTour(false); else if (e.key === 'ArrowRight' || e.key === 'Enter') { tourGo(1); e.preventDefault(); } else if (e.key === 'ArrowLeft') tourGo(-1); return; }
   if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target && e.target.id === 'pin-type') {
@@ -1591,5 +1788,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=14').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=15').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); }, setFeatures: f => { apiFeatures = Object.assign({}, apiFeatures, f || {}); } };

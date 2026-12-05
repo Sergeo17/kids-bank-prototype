@@ -376,3 +376,37 @@ button.pkid:active{transform:scale(.985)}
 .btn.google:disabled{opacity:.5}
 .g-mark{font-weight:900;color:#4285f4}
 .g-btn{display:flex;justify-content:center;margin-top:12px;min-height:44px}
+/* ---- v15: tours, money rules, payouts ---- */
+#tour-root{position:relative;z-index:60}
+.tour-layer{position:fixed;inset:0;z-index:60}
+.tour-spot{position:fixed;border-radius:18px;box-shadow:0 0 0 9999px rgba(40,22,22,.62);outline:3px solid var(--pink);pointer-events:none;transition:all .18s ease}
+.tour-dim{position:fixed;inset:0;background:rgba(40,22,22,.62)}
+.tour-card{position:fixed;background:var(--card);color:var(--ink);border-radius:22px;padding:16px 16px 12px;box-shadow:0 14px 40px rgba(0,0,0,.28)}
+.tour-card b{display:block;font-size:1.12rem;margin:2px 0 6px}
+.tour-card p{margin:0 0 10px;line-height:1.4;font-size:.98rem}
+.tour-n{font-size:.75rem;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.06em}
+.tour-btns{display:flex;align-items:center;gap:8px}.tour-btns .sp{flex:1}
+.tour-btn{width:34px;height:34px;padding:0;display:grid;place-items:center;font-weight:800}
+.rules .rule-group{border-top:2px dashed var(--line);padding:10px 0 4px;margin-top:8px}
+.rules .rule-group:first-of-type{border-top:0;margin-top:0}
+.rules h4{margin:0 0 4px;font-size:1rem}
+.rule-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0}
+.rule-l{flex:1;min-width:0}.rule-l b{display:block;font-size:.95rem}.rule-l small{display:block;color:var(--muted);font-size:.78rem;line-height:1.25}
+.rule-c{flex:0 0 auto;max-width:48%}.rule-c .amt-in{margin:0}.rule-c input,.rule-c select{max-width:150px}
+.rule-preview{background:var(--info-bg);border-radius:14px;padding:9px 12px;font-size:.85rem;color:var(--ink);margin:8px 0 4px}
+.switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.switch input{position:absolute;opacity:0;pointer-events:none}
+.switch .knob{width:44px;height:26px;border-radius:99px;background:var(--line);position:relative;transition:background .15s}
+.switch .knob::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}
+.switch input:checked+.knob{background:var(--save)}.switch input:checked+.knob::after{left:21px}
+.switch input:focus-visible+.knob{outline:3px solid var(--purple)}
+.sw-l{font-size:.85rem;color:var(--muted)}
+.check-list{display:grid;gap:4px;margin:6px 0}.check{display:flex;align-items:center;gap:8px;font-size:.92rem}.check input{width:18px;height:18px}
+.ready-list{list-style:none;padding:0;margin:4px 0}
+.ready-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.ready-row:last-child{border-bottom:0}
+.ready-row .tx-m{flex:1;min-width:0}.ready-row .amt{font-weight:800}
+.card-h.sub{margin-top:12px}
+.donated-badge{display:inline-block;background:var(--good-bg);color:var(--good);font-size:.68rem;font-weight:800;border-radius:99px;padding:2px 8px;vertical-align:middle;margin-left:4px}
+.delivered-note{background:linear-gradient(135deg,#fff1b8,#ffd9e2);border-radius:18px;padding:12px 14px;margin:0 0 12px;font-weight:800;text-align:center}
+.delivered-note span{display:block;font-weight:600;font-size:.85rem;color:var(--muted)}
+.pay-q{font-size:1.05rem}
