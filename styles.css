@@ -336,3 +336,11 @@ body:has(#app.ptab-settings) .gear { display: none; }
 /* When kidcards is a 2-col grid, pending and actions should span full width.
    kidcards only wraps the kid cards; pending is a sibling, so the media rule is a no-op unless we change structure.
    Keep for future. */
+
+button.pkid{width:100%;text-align:left;color:inherit;font:inherit;border:0;cursor:pointer;display:block}
+button.pkid:active{transform:scale(.985)}
+.parent-top .who-mini{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;min-width:0;grid-column:2 / -1;justify-self:start}
+.parent-top .who-mini b{font-size:1.2rem;letter-spacing:-.03em;line-height:1.1}
+.shell.parent.peek{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+.shell.parent.peek .tabs button.on{background:color-mix(in srgb,var(--c) 32%,var(--tab-mix))}
+.pkid-tools{margin-bottom:4px}
