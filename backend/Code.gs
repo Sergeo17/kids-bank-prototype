@@ -10,7 +10,7 @@
  * Every request is a POST with Content-Type text/plain (a "simple" request, so the
  * browser sends no CORS preflight) and a JSON body:
  *   { action, familyCode, token?, reqId?, args? }
- * GET <exec-url> returns only { ok, api, version } as a health check.
+ * GET <exec-url> returns { ok, api, version, features } as a health check.
  *
  * Money is always integer cents. Balances are derived from the append-only
  * Transactions tab. All rules are enforced here, not in the browser.
@@ -24,6 +24,8 @@ var PARENT_TTL = 3600;
 var PIN_MAX_FAILS = 5;
 var PIN_LOCK_SECS = 15 * 60;
 var PARENT_LOCK_SECS = 30 * 60;
+var PAIR_TTL = 5 * 60;   // pairing QR / short code, seconds
+var FEATURES = { giveFromSave: true, pairQr: true };
 
 var HEADERS = {
   Kids: ['id', 'name', 'grade', 'emoji', 'color', 'savePct', 'pinHash', 'pinSalt', 'active', 'order'],
@@ -55,7 +57,7 @@ var WITHDRAW_TYPES = { store: ['Covered at the store', '🛒'], apple: ['Apple C
 // HTTP
 // ---------------------------------------------------------------------------
 function doGet() {
-  return json_({ ok: true, api: API, version: API_VERSION, features: { giveFromSave: true } });
+  return json_({ ok: true, api: API, version: API_VERSION, features: FEATURES });
 }
 
 function doPost(e) {
@@ -81,17 +83,22 @@ function bad_(message) { return E_('invalid', message); }
 function handle_(b) {
   resetMemo_();
   var action = String(b.action || '');
+  if (action === 'redeemPairToken') return redeemPairToken_(b);
   if (!checkFamily_(b.familyCode)) {
     Utilities.sleep(400);
     throw E_('family', 'That family code doesn’t match this bank.');
   }
-  if (action === 'ping') return { ok: true, api: API, version: API_VERSION, today: today_(), features: { giveFromSave: true } };
+  if (action === 'ping') return { ok: true, api: API, version: API_VERSION, today: today_(), features: FEATURES };
   if (action === 'profiles') return { ok: true, profiles: profiles_() };
   if (action === 'login') return login_(b);
 
   var sess = session_(b.token);
   if (action === 'logout') { CacheService.getScriptCache().remove('sess:' + b.token); return { ok: true }; }
   if (action === 'state') return { ok: true, state: buildState_(sess) };
+  if (action === 'createPairToken') {
+    if (sess.role !== 'parent') throw E_('forbidden', 'A grown-up has to add a new device.');
+    return runParentAction_(sess, b, function () { return createPairToken_(sess, b.familyCode); });
+  }
 
   var table = sess.role === 'kid' ? KID_ACTIONS : PARENT_ACTIONS;
   var fn = table[action];
@@ -306,6 +313,102 @@ function session_(token) {
   return s;
 }
 function newToken_() { return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); }
+
+function runParentAction_(sess, b, fn) {
+  var cache = CacheService.getScriptCache();
+  var reqKey = b.reqId ? 'rq:' + String(b.reqId).slice(0, 80) : null;
+  if (reqKey) {
+    var prev = cache.get(reqKey);
+    if (prev) { var p = JSON.parse(prev); p.state = buildState_(sess); p.replayed = true; return p; }
+  }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw E_('busy', 'The bank is busy. Try again in a moment.');
+  var result;
+  try {
+    resetMemo_();
+    result = fn() || {};
+    audit_(sess.name, sess.role, String(b.action || ''), true, '');
+  } catch (err) {
+    try { audit_(sess.name, sess.role, String(b.action || ''), false, String(err && err.message || err).slice(0, 200)); } catch (e2) {}
+    throw err;
+  } finally {
+    SpreadsheetApp.flush();
+    lock.releaseLock();
+  }
+  resetMemo_();
+  var res = { ok: true, result: result };
+  if (reqKey) cache.put(reqKey, JSON.stringify(res), 600);
+  res.state = buildState_(sess);
+  return res;
+}
+
+function newShortCode_() {
+  var n = '', i;
+  for (i = 0; i < 8; i++) n += String(Math.floor(Math.random() * 10));
+  return n;
+}
+
+function createPairToken_(sess, familyCode) {
+  var fc = normFamily_(familyCode);
+  if (fc.length < 16) throw bad_('This device is missing its family setup.');
+  var cache = CacheService.getScriptCache();
+  var parentKey = 'pair:p:' + String(sess.parent || sess.name || '');
+  var prev = cache.get(parentKey);
+  if (prev) {
+    var oldRaw = cache.get('pair:t:' + prev);
+    if (oldRaw) {
+      try {
+        var old = JSON.parse(oldRaw);
+        if (old && old.short) cache.remove('pair:s:' + old.short);
+      } catch (e) {}
+    }
+    cache.remove('pair:t:' + prev);
+  }
+  var token = newToken_().slice(0, 32);
+  var short = newShortCode_(), tries = 0;
+  while (cache.get('pair:s:' + short) && tries < 8) { short = newShortCode_(); tries++; }
+  var rec = { fc: fc, short: short, by: String(sess.name || ''), parent: String(sess.parent || '') };
+  var payload = JSON.stringify(rec);
+  cache.put('pair:t:' + token, payload, PAIR_TTL);
+  cache.put('pair:s:' + short, token, PAIR_TTL);
+  cache.put(parentKey, token, PAIR_TTL);
+  return { token: token, short: short, expiresIn: PAIR_TTL };
+}
+
+function redeemPairToken_(b) {
+  var a = b.args || {};
+  var token = String(a.token || b.token || '').replace(/[^a-fA-F0-9]/g, '');
+  var short = String(a.short || a.code || b.short || b.code || '').replace(/\D/g, '');
+  var cache = CacheService.getScriptCache();
+  var fails = int_(cache.get('fail:pair'));
+  if (fails >= 12) {
+    Utilities.sleep(400);
+    throw E_('locked', 'Too many tries. Wait a few minutes and ask a grown-up for a new code.');
+  }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw E_('busy', 'The bank is busy. Try again in a moment.');
+  try {
+    if (!token && short.length === 8) token = String(cache.get('pair:s:' + short) || '');
+    var raw = token ? cache.get('pair:t:' + token) : null;
+    if (!raw) {
+      fails++;
+      cache.put('fail:pair', String(fails), 15 * 60);
+      Utilities.sleep(400);
+      audit_('device', 'pair', 'redeemPairToken', false, 'invalid or expired');
+      throw E_('invalid', 'That code is expired or already used. Ask a grown-up for a new one.');
+    }
+    var rec = JSON.parse(raw);
+    cache.remove('pair:t:' + token);
+    if (rec.short) cache.remove('pair:s:' + rec.short);
+    if (rec.parent) cache.remove('pair:p:' + rec.parent);
+    cache.remove('fail:pair');
+    audit_((rec.by || 'device'), 'pair', 'redeemPairToken', true, 'ok');
+    return { ok: true, result: { familyCode: rec.fc } };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 
 function login_(b) {
   var cache = CacheService.getScriptCache();

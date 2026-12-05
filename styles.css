@@ -275,3 +275,21 @@ ul.impact li:last-child { margin-bottom: 0; }
 .src-list .src:has(input:checked) { border-color: var(--give, #c45c16); background: color-mix(in srgb, var(--give, #f4a261) 12%, var(--card)); }
 .src-list input { accent-color: var(--give, #c45c16); }
 button.back.inline { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 650; padding: 8px 0 4px; cursor: pointer; }
+
+/* Device pairing */
+.pair-screen { padding: 16px 20px 40px; max-width: 28rem; margin: 0 auto; text-align: center; }
+.pair-screen h2 { margin: 8px 0 6px; letter-spacing: -.03em; }
+.pair-screen .sub { color: var(--muted); margin: 0 0 16px; line-height: 1.45; }
+.pair-screen .back { display: inline-flex; margin: 0 0 8px; align-self: flex-start; }
+.pair-qr { display: flex; justify-content: center; align-items: center; margin: 8px auto 16px; padding: 14px; background: #fff; border-radius: 20px; width: min(72vw, 280px); height: min(72vw, 280px); box-shadow: 0 10px 30px color-mix(in srgb, var(--ink) 10%, transparent); }
+.pair-qr svg { width: 100%; height: 100%; display: block; }
+.pair-qr.expired { opacity: .35; filter: grayscale(1); }
+.pair-short { font-size: 1.8rem; font-weight: 800; letter-spacing: .18em; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+.pair-timer { color: var(--muted); font-weight: 650; margin: 0 0 14px; }
+.scan-box { position: relative; margin: 8px auto 14px; width: min(86vw, 320px); aspect-ratio: 1; border-radius: 20px; overflow: hidden; background: #1a1214; }
+.scan-box video { width: 100%; height: 100%; object-fit: cover; }
+.scan-box::after { content: ""; position: absolute; inset: 16%; border: 3px solid rgba(255,255,255,.85); border-radius: 16px; box-shadow: 0 0 0 80px rgba(0,0,0,.18); pointer-events: none; }
+
+body:has(#app.screen-pair) .gear,
+body:has(#app.screen-scan) .gear,
+body:has(#app.screen-welcome) .gear { display: none; }

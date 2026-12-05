@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=6';
+import * as E from './engine.js?v=7';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -190,8 +190,18 @@ function viewHome() {
 function viewWelcome() {
   const url = ui.setupApi || DEFAULT_API_URL || (dev && dev.real && dev.real.apiUrl) || '';
   const baked = !!DEFAULT_API_URL && url === DEFAULT_API_URL;
+  const pairCard = canPairQr() ? `<section class="card setup"><h3>📱 Join with a code</h3>
+    <p class="muted">Ask a grown-up already signed in to open Settings and tap <b>Add a device</b>. Scan that QR code, or type the 8-digit number.</p>
+    <button class="btn primary wide" data-act="scanDevice"${ui.busy ? ' disabled' : ''}>📷 Scan a QR code</button>
+    <form data-form="pairCode" class="form" style="margin-top:12px">
+      <label>Or type the 8-digit code</label>
+      <input name="short" inputmode="numeric" autocomplete="one-time-code" maxlength="9" pattern="[0-9 ]{8,9}" placeholder="1234 5678" ${ui.busy ? 'disabled' : ''}>
+      <p class="form-err" role="alert"></p>
+      <button class="btn wide" type="submit"${ui.busy ? ' disabled' : ''}>${ui.busy ? 'Connecting…' : 'Connect with this code'}</button>
+    </form></section>` : '';
   return `<main class="home welcome"><header class="brand"><div class="logo">🐷</div><h1>${BRAND}</h1><p>A family bank just for you</p></header>
-  <section class="card setup"><h3>📱 Set up this device</h3><p class="muted">For our real family bank. A grown-up does this once on each phone or iPad.</p>
+  ${pairCard}
+  <section class="card setup"><h3>${canPairQr() ? 'Or use the family code' : '📱 Set up this device'}</h3><p class="muted">${canPairQr() ? 'If a grown-up would rather type the long family code, they can do that here.' : 'For our real family bank. A grown-up does this once on each phone or iPad.'}</p>
   <form data-form="setup" class="form">
    ${baked ? `<input type="hidden" name="api" value="${esc(url)}">` : `<label>Bank address <small>(the web app link)</small></label><input name="api" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(url)}" required>`}
    <label>Family code</label><input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required>
@@ -211,6 +221,36 @@ function viewParentWho() {
   return `<main class="home"><button class="back" data-act="home">‹ Back</button><h2 class="ask">Who's signing in?</h2><div class="kid-picks">${ps}</div></main>`;
 }
 
+function viewPair() {
+  const p = ui.pair || {};
+  const sec = Math.max(0, Math.ceil(((p.exp || 0) - Date.now()) / 1000));
+  const mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, '0');
+  return `<main class="pair-screen"><button class="back" data-act="backSettings">‹ Settings</button>
+    <h2>Add a device</h2>
+    <p class="sub">On the new phone or iPad, open Piggy Bank and scan this code. You can also use the Camera app, or type the number below.</p>
+    ${!isReal() ? '<p class="demo-note">Demo — this practice code will not connect a real device.</p>' : ''}
+    <div class="pair-qr${sec ? '' : ' expired'}" id="pair-qr" role="img" aria-label="QR code for adding a device"></div>
+    <p class="muted">Or type this code</p>
+    <div class="pair-short" id="pair-short">${esc(fmtShort(p.short))}</div>
+    <p class="pair-timer" id="pair-left">${sec ? 'Expires in ' + mm + ':' + ss : 'This code expired'}</p>
+    <button class="btn wide" data-act="refreshPair"${ui.busy ? ' disabled' : ''}>⟳ Refresh</button>
+    <p class="fine">The code works for 5 minutes and only once. It does not include the family code or anyone’s PIN.</p>
+  </main>`;
+}
+function viewScan() {
+  return `<main class="pair-screen scan"><button class="back" data-act="setupDevice">‹ Back</button>
+    <h2>Scan a setup code</h2>
+    <p class="sub">Point this camera at the QR code on the grown-up’s device.</p>
+    <div class="scan-box"><video id="pair-video" playsinline autoplay muted></video></div>
+    <p class="fine" id="scan-note">If the camera doesn’t open, type the 8-digit code instead.</p>
+    <form data-form="pairCode" class="form">
+      <label>8-digit code</label>
+      <input name="short" inputmode="numeric" autocomplete="one-time-code" maxlength="9" pattern="[0-9 ]{8,9}" placeholder="1234 5678" ${ui.busy ? 'disabled' : ''}>
+      <p class="form-err" role="alert"></p>
+      <button class="btn primary wide" type="submit"${ui.busy ? ' disabled' : ''}>${ui.busy ? 'Connecting…' : 'Connect with this code'}</button>
+    </form>
+  </main>`;
+}
 function kidShell(inner) {
   const k = S.kids[ui.kid]; const tabs = [['home', '🏠', 'Home'], ['spend', '💸', 'Spend'], ['save', '🐷', 'Save'], ['give', '💛', 'Give'], ['grow', '🌱', 'Grow'], ['stmts', '📄', 'Stmt']];
   const waiting = E.waitingMoves(S, k.id).filter(m => E.moveReady(S, m)).length;
@@ -476,7 +516,10 @@ function realSettings() {
 }
 function pSettings() {
   const s = S.settings, pc = b => (b / 100).toString();
-  return `<h2 class="h2">Settings</h2><section class="card"><form data-form="settings" class="form">
+  const devices = canPairQr() ? `<section class="card"><div class="card-h"><b>Devices</b></div>
+    <p class="muted">Add a phone or iPad by showing a QR code the new device can scan. The code works for 5 minutes and only once.</p>
+    <button class="btn primary wide" data-act="addDevice">📱 Add a device</button></section>` : '';
+  return `<h2 class="h2">Settings</h2>${devices}<section class="card"><form data-form="settings" class="form">
    <label>Weekly allowance (each kid)</label><div class="amt-in"><span>$</span><input name="allow" inputmode="decimal" value="${(s.allowanceCents / 100).toFixed(2)}"></div>
    <label>Allowance day</label><select name="dow">${E.DOWS.map((d, i) => `<option value="${i}" ${s.allowanceDow === i ? 'selected' : ''}>${d}</option>`).join('')}</select>
    <label>Spend interest (per year, paid monthly at ÷12)</label><div class="amt-in"><input name="spend" inputmode="decimal" value="${pc(s.spendAprBps)}"><span>% / year</span></div>
@@ -488,7 +531,7 @@ function pSettings() {
    <label>Match cap per kid, per month <small>($0 = no cap)</small></label><div class="amt-in"><span>$</span><input name="mcap" inputmode="decimal" value="${((s.matchCapCents || 0) / 100).toFixed(2)}"></div>
    <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save settings</button></form></section>${isReal() ? realSettings() : ''}
   <section class="card"><div class="card-h"><b>Places to give</b><button class="pill" data-act="editCharity">+ Add</button></div>
-    <p class="muted">Placeholder cards only — names must start with “Example.” Real charities will be researched later.</p>
+    <p class="muted">Kids see a short description and what a gift can do. Official sites are linked for grown-ups.</p>
     <ul class="charity-admin">${(S.charities || []).map(c => { const ch = E.enrichCharity(c) || c; return `<li class="env-card"><div class="m-top"><b>${ch.emoji} ${esc(ch.name)}</b><span><button class="link" data-act="editCharity" data-id="${esc(ch.id)}">Edit</button> <button class="link" data-act="delCharity" data-id="${esc(ch.id)}">Remove</button></span></div><small>${ch.cause ? esc(ch.cause) + ' · ' : ''}${esc(ch.blurb)}${ch.url ? ` · <a href="${esc(ch.url)}" target="_blank" rel="noopener">${esc((() => { try { return new URL(ch.url).host.replace(/^www\./,''); } catch (e) { return 'Official site'; } })())}</a>` : ''}</small></li>`; }).join('')}</ul>
   </section>
   <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Spend: ${fmtPct(s.spendAprBps)} a year ÷ 12 = <b>${(s.spendAprBps / 1200).toFixed(3).replace(/0+$/, '')}% a month</b>.</li><li>Save: ${fmtPct(s.saveTeaserBps)} a month until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then ${fmtPct(s.saveAfterBps)} a month. The month that crosses the line is still paid at the bonus rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li><li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>`;
@@ -549,15 +592,27 @@ function settingsMenu() {
 
 // ---------- talking to the bank (real mode) ----------
 let syncState = 'ok';
-let apiFeatures = { giveFromSave: !isReal() };
+let apiFeatures = {};
 const canGiveFromSave = () => !isReal() || !!(apiFeatures && apiFeatures.giveFromSave);
+const canPairQr = () => (dev && dev.mode === 'demo') || !!(apiFeatures && apiFeatures.pairQr);
+const PUBLIC_APP = 'https://sergeo17.github.io/kids-bank-prototype/';
+const pairLink = token => PUBLIC_APP.replace(/\/?$/, '/') + '?pair=' + encodeURIComponent(token);
+const fmtShort = c => String(c || '').replace(/\D/g, '').replace(/(\d{4})(\d{4})/, '$1 $2');
 async function loadFeatures() {
-  if (!isReal() || !dev || !dev.apiUrl) { apiFeatures = { giveFromSave: true }; return; }
+  if (dev && dev.mode === 'demo') return;
+  const url = (dev && dev.apiUrl) || ui.setupApi || DEFAULT_API_URL;
+  if (!url) return;
   try {
-    const r = await fetch(dev.apiUrl, { cache: 'no-store', redirect: 'follow' });
+    const r = await fetch(url, { cache: 'no-store', redirect: 'follow' });
     const j = await r.json();
     apiFeatures = (j && j.features) || {};
   } catch (e) {}
+}
+function demoCreatePair() {
+  const bytes = (crypto.getRandomValues ? crypto.getRandomValues(new Uint8Array(16)) : [0]);
+  const token = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('') || Date.now().toString(16);
+  const short = String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
+  return { token, short, expiresIn: 300 };
 }
 
 function setSync(st) {
@@ -680,6 +735,11 @@ const forms = {
   async donate(fd) { await act('requestDonate', { charityId: fd.get('cid'), cents: amt(fd, 'amt'), fromBucket: fd.get('from') || 'give' }); closeSheet(); toast('Asked a grown-up to donate 💛'); },
   async giftEnv(fd) { const kid = fd.get('kid'), forKid = fd.get('forKid'); await act('addGiftEnvelope', { kid, forKid, occasion: String(fd.get('occasion') || '').trim(), cents: amt(fd, 'amt') }); toast('Gift envelope added for ' + S.kids[kid].name + ' (hidden from ' + S.kids[forKid].name + ')'); },
   async addGive(fd) { await act('addToGive', { kid: fd.get('kid'), cents: amt(fd, 'amt') }); toast('Added to ' + S.kids[fd.get('kid')].name + "'s Give 💛"); },
+  async pairCode(fd) {
+    const short = String(fd.get('short') || '').replace(/\D/g, '');
+    if (short.length !== 8) throw new Error('Type the 8-digit code from the other device.');
+    await redeemAndConnect({ short });
+  },
   async setup(fd) {
     let api = String(fd.get('api') || '').trim(); const code = String(fd.get('code') || '').trim().toUpperCase();
     if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(api) && !/^http:\/\/(localhost|127\.0\.0\.1):\d+\//.test(api)) throw new Error('The bank address should start with https://script.google.com/');
@@ -822,7 +882,15 @@ const A = {
   settingsMenu() { settingsMenu(); return true; },
   useDemo() { closeSheet(); const real = isReal() ? { apiUrl: dev.apiUrl, familyCode: dev.familyCode } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', real }; setJSON(DEVICE_KEY, dev); sess = null; S = load(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
   useReal() { closeSheet(); if (!dev || !dev.real) return A.setupDevice(); dev = { mode: 'real', ...dev.real }; setJSON(DEVICE_KEY, dev); profiles = getJSON(PROFILES_KEY); S = profileState(profiles); ui.kid = null; ui.parent = null; ui.screen = 'home'; refreshProfiles(); },
-  setupDevice() { closeSheet(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; },
+  setupDevice() { closeSheet(); stopScan(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; },
+  backSettings() { stopPairClock(); ui.screen = 'parent'; ui.ptab = 'settings'; ui.pair = null; },
+  scanDevice() { ui.screen = 'scan'; },
+  async addDevice() {
+    if (isReal() && !canPairQr()) { toast('Adding a device by QR needs a bank update from a grown-up.', true); return true; }
+    await startPair();
+  },
+  async refreshPair() { await startPair(); return true; },
+
   refreshNow() { closeSheet(); refresh(); return true; },
   forgetAsk() { sheet(`<div class="sheet-h"><b>Forget this device?</b><button class="x" data-act="closeSheet">×</button></div><p>This signs out and removes the family code from this device. The bank itself is not changed. You'll need the family code to set it up again.</p><div class="actions"><button class="btn danger" data-act="forget">Forget it</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
   forget() { closeSheet(); if (sess) A.home(); dev = null; sess = null; profiles = null; [DEVICE_KEY, SESSION_KEY, PROFILES_KEY].forEach(k => setJSON(k, null)); S = load(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; setSync('ok'); toast('This device is forgotten'); },
@@ -880,13 +948,138 @@ const A = {
 
 
 
+function parsePairToken(data) {
+  const raw = String(data || '').trim();
+  try {
+    const u = new URL(raw);
+    const t = u.searchParams.get('pair');
+    if (t) return t.replace(/[^a-fA-F0-9]/g, '');
+  } catch (e) {}
+  const m = raw.match(/[?&]pair=([a-fA-F0-9]+)/i);
+  return m ? m[1] : '';
+}
+let scanStream = null, scanTimer = 0, pairClock = 0;
+function stopScan() {
+  if (scanTimer) cancelAnimationFrame(scanTimer);
+  scanTimer = 0;
+  if (scanStream) { try { scanStream.getTracks().forEach(t => t.stop()); } catch (e) {} }
+  scanStream = null;
+}
+function stopPairClock() { if (pairClock) clearInterval(pairClock); pairClock = 0; }
+function startPairClock() {
+  stopPairClock();
+  const tick = () => {
+    const el = document.getElementById('pair-left');
+    const box = document.getElementById('pair-qr');
+    if (!ui.pair || !el) return;
+    const sec = Math.max(0, Math.ceil((ui.pair.exp - Date.now()) / 1000));
+    el.textContent = sec ? 'Expires in ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') : 'This code expired';
+    if (box) box.classList.toggle('expired', sec === 0);
+    if (!sec) stopPairClock();
+  };
+  tick();
+  pairClock = setInterval(tick, 250);
+}
+function drawPairQr() {
+  const el = document.getElementById('pair-qr');
+  if (!el || !ui.pair || typeof qrcode !== 'function') return;
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(pairLink(ui.pair.token));
+    qr.make();
+    el.innerHTML = qr.createSvgTag(8, 2);
+  } catch (e) {}
+}
+async function startScan() {
+  stopScan();
+  const video = document.getElementById('pair-video');
+  const note = document.getElementById('scan-note');
+  if (!video) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (note) note.textContent = 'Camera isn’t available on this device. Type the 8-digit code instead.';
+    return;
+  }
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' } } });
+    video.srcObject = scanStream;
+    video.setAttribute('playsinline', 'true');
+    await video.play();
+    const canvas = document.createElement('canvas');
+    const tick = () => {
+      if (!scanStream) return;
+      if (video.readyState >= 2 && video.videoWidth && typeof jsQR === 'function') {
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(video, 0, 0);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const found = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+        if (found && found.data) {
+          const token = parsePairToken(found.data);
+          if (token) {
+            stopScan();
+            redeemAndConnect({ token }).then(() => { persist(); render(); }, err => { handleErr(err); persist(); render(); });
+            return;
+          }
+        }
+      }
+      scanTimer = requestAnimationFrame(tick);
+    };
+    scanTimer = requestAnimationFrame(tick);
+  } catch (e) {
+    if (note) note.textContent = 'Camera isn’t available. Type the 8-digit code instead.';
+  }
+}
+function afterRender() {
+  if (ui.screen === 'pair') { drawPairQr(); startPairClock(); } else stopPairClock();
+  if (ui.screen === 'scan' && !ui.busy) startScan();
+  else if (ui.screen !== 'scan') stopScan();
+}
+async function startPair() {
+  ui.busy = true; render();
+  try {
+    const rec = isReal() ? (await api('createPairToken')).result : demoCreatePair();
+    if (!rec || !rec.token || !rec.short) throw new Error('Could not make a pairing code. Try again.');
+    ui.pair = { token: rec.token, short: rec.short, exp: Date.now() + (rec.expiresIn || 300) * 1000 };
+    ui.screen = 'pair';
+  } finally { ui.busy = false; }
+}
+async function redeemAndConnect({ token, short }) {
+  if (!isReal() && (dev && dev.mode === 'demo')) {
+    throw new Error('This is the demo — pairing a real device needs the family bank.');
+  }
+  const apiUrl = ui.setupApi || DEFAULT_API_URL;
+  if (!apiUrl) throw new Error('The bank address is missing.');
+  ui.busy = true; render();
+  try {
+    const res = await apiCall(apiUrl, '', 'redeemPairToken', { args: { token, short } });
+    const code = res && res.result && res.result.familyCode;
+    if (!code) throw new Error('That code did not work. Ask a grown-up for a new one.');
+    const prof = await apiCall(apiUrl, code, 'profiles', {});
+    dev = { mode: 'real', apiUrl, familyCode: code }; setJSON(DEVICE_KEY, dev);
+    profiles = prof.profiles; setJSON(PROFILES_KEY, profiles);
+    sess = null; setJSON(SESSION_KEY, null);
+    S = profileState(profiles); ui.screen = 'home'; ui.pair = null;
+    stopScan();
+    try { history.replaceState({}, '', location.pathname + (location.hash || '')); } catch (e) {}
+    setSync('ok'); toast('This device is connected 🎉');
+  } finally { ui.busy = false; }
+}
+async function tryPairFromUrl() {
+  let token = '';
+  try { token = (new URLSearchParams(location.search).get('pair') || '').replace(/[^a-fA-F0-9]/g, ''); } catch (e) {}
+  if (!token) return;
+  try { await redeemAndConnect({ token }); persist(); render(); }
+  catch (err) { handleErr(err); persist(); render(); }
+}
+
 function render() {
   applyEmojiOverrides();
   const app = $('#app'); const scr = ui.screen; let html;
-  if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho();
+  if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho(); else if (scr === 'pair') html = viewPair(); else if (scr === 'scan') html = viewScan();
   else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[ui.tab](k)); }
   else html = parentShell({ overview: pOverview, requests: pRequests, money: pMoney, settings: pSettings }[ui.ptab]());
   app.className = 'screen-' + scr; app.innerHTML = html;
+  afterRender();
 }
 
 document.addEventListener('click', e => {
@@ -910,10 +1103,12 @@ document.addEventListener('submit', e => {
   Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'setup') render(); showErr(err); });
 });
 render(); setSync('ok');
-if (isReal()) { loadFeatures(); refreshProfiles(); if (sess) refresh(true); }
+loadFeatures().then(() => { if (ui.screen === 'welcome' || (ui.screen === 'parent' && ui.ptab === 'settings')) render(); });
+if (isReal()) { refreshProfiles(); if (sess) refresh(true); }
+tryPairFromUrl();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=6').catch(() => {});
-window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); } };
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=7').catch(() => {});
+window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); }, setFeatures: f => { apiFeatures = Object.assign({}, apiFeatures, f || {}); } };
