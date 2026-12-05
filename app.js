@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=4';
+import * as E from './engine.js?v=5';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -227,17 +227,15 @@ function kidHome(k) {
   const gifts = E.visibleEnvelopes(S, k.id).filter(e => e.kind === 'gift' && E.envBalance(S, e.id) > 0);
   const earned = E.interestEarned(S, k.id);
   const note = ready.length ? `<p class="quiet-note">Your wait is over — you can move money to Spend. <button type="button" class="link" data-act="tab" data-t="save">Take a look</button></p>` : '';
-  const extra = `<div class="${gifts.length ? 'grid2' : ''}">
-    <button class="bucket giveb" data-act="tab" data-t="give"><span class="b-ic">💛</span><small>Give</small><div class="num">${fmt(give.total)}</div><em>for helping others</em></button>
-    ${gifts.length ? `<button class="bucket giftb" data-act="tab" data-t="give"><span class="b-ic">🎁</span><small>${esc(gifts[0].title)}</small><div class="num">${fmt(gifts.reduce((a, e) => a + E.envBalance(S, e.id), 0))}</div><em>a surprise you're holding</em></button>` : ''}
-  </div>`;
+  const giftCard = gifts.length ? `<button class="bucket giftb wide" data-act="tab" data-t="give"><span class="b-ic">🎁</span><span class="b-copy"><small>${esc(gifts[0].title)}</small><em>a surprise you're holding</em></span><div class="num">${fmt(gifts.reduce((a, e) => a + E.envBalance(S, e.id), 0))}</div></button>` : '';
   return `${note}
   <section class="total"><small>All my money</small><div class="big">${fmt(sp + sv)}</div>${earned ? `<p class="quiet">includes ${fmt(earned)} interest</p>` : ''}</section>
+  <button class="bucket save wide" data-act="tab" data-t="save"><span class="b-ic">🐷</span><span class="b-copy"><small>Save</small><em>for later</em></span><div class="num">${fmt(sv)}</div></button>
   <div class="grid2">
    <button class="bucket spend" data-act="tab" data-t="spend"><span class="b-ic">💸</span><small>Spend</small><div class="num">${fmt(sp)}</div><em>for things I want now</em></button>
-   <button class="bucket save" data-act="tab" data-t="save"><span class="b-ic">🐷</span><small>Save</small><div class="num">${fmt(sv)}</div><em>for later</em></button>
+   <button class="bucket giveb" data-act="tab" data-t="give"><span class="b-ic">💛</span><small>Give</small><div class="num">${fmt(give.total)}</div><em>for helping others</em></button>
   </div>
-  ${extra}
+  ${giftCard}
   <section class="card"><div class="card-h"><b>💵 My weekly allowance</b></div>
    <p class="muted">${fmt(S.settings.allowanceCents)} every ${E.DOWS[S.settings.allowanceDow]}. Next one: <b>${fmtDay(nd)}</b> (${dayWord(nd - S.today)})</p>
    <p class="split-say">How it splits<small> Tap + for more Save, − for more Spend</small></p>
@@ -847,5 +845,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=4').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=5').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); } };

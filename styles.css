@@ -252,3 +252,9 @@ html[data-resolved=dark] .sync-err{background:#5a3f10;color:#ffd890}
 .emoji-grid .emo{aspect-ratio:1;font-size:1.7rem;border-radius:16px;background:var(--mini-bg);display:grid;place-items:center;padding:0}
 .emoji-grid .emo.on{outline:3px solid var(--pink);background:var(--card)}
 @media print{.gear,.sync-err{display:none!important}}
+
+.bucket.wide{min-height:0;flex-direction:row;align-items:center;gap:14px;padding:16px 18px;width:100%}
+.bucket.wide .b-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bucket.wide .b-ic{font-size:2.2rem}
+.bucket.wide .num{margin-left:auto;font-size:2.2rem}
+.bucket.wide em{margin-top:0}
