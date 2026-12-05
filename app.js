@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=9';
+import * as E from './engine.js?v=10';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -205,11 +205,6 @@ function txList(list, key, who) {
   return `<ul class="txs">${items || '<li class="empty">Nothing yet</li>'}</ul>${list.length > lim ? `<button class="link" data-act="more" data-k="${key}">Show more</button>` : ''}`;
 }
 const kidTxs = (kid, bucket) => S.txs.filter(t => t.kid === kid && (!bucket || t.bucket === bucket)).sort((a, b) => b.day - a.day || b.id - a.id);
-function teaserBlock(kid, big) {
-  const earned = E.interestEarned(S, kid, 'save'), cap = S.settings.teaserCapCents, pct = Math.min(100, Math.floor(earned * 100 / Math.max(1, cap)));
-  const act = E.teaserActive(S, kid);
-  return `<div class="teaser ${big ? 'big' : ''}"><div class="teaser-top"><b>⭐ Bonus interest</b><span>${fmt(earned)} of ${fmt(cap)}</span></div><div class="bar"><i style="width:${Math.max(pct, earned > 0 ? 3 : 0)}%"></i></div><small>${act ? `Save pays <b>${fmtPct(S.settings.saveTeaserBps)} every month</b> until you've earned ${fmt(cap)} in interest. Then it becomes ${fmtPct(S.settings.saveAfterBps)} a month.` : `🎉 You earned the full ${fmt(cap)}! Save now pays <b>${fmtPct(S.settings.saveAfterBps)} a month</b>.`}</small></div>`;
-}
 const lastPayday = kid => { const it = S.txs.filter(t => t.kid === kid && t.cat === 'interest'); if (!it.length) return null; const d = Math.max(...it.map(t => t.day)); return { day: d, cents: it.filter(t => t.day === d).reduce((a, t) => a + t.cents, 0) }; };
 const estNext = kid => E.spendInterestFor(S, bal(kid, 'spend')) + E.saveInterestFor(S, kid, bal(kid, 'save'));
 
@@ -544,74 +539,98 @@ function viewStatement(k, key) {
 
 // ---------- parent ----------
 function parentShell(inner) {
-  const pend = S.requests.filter(r => r.status === 'pending').length + (S.donations || []).filter(d => d.status === 'pending').length;
-  const tabs = [['overview', '🏠', 'Overview'], ['requests', '✅', 'Requests'], ['money', '💵', 'Money'], ['settings', '⚙️', 'Settings']];
-  return `<div class="shell parent"><header class="top"><span class="avatar" style="--c:#8f7cff">${ui.parent.emoji}</span><div><b>Parent mode · ${ui.parent.name}</b><small>${fmtDayLong(S.today)}</small></div><button class="pill" data-act="home">Lock</button></header>
-  <div class="content">${inner}</div><nav class="tabs">${tabs.map(([id, ic, l]) => `<button class="${ui.ptab === id ? 'on' : ''}" data-act="ptab" data-t="${id}"><span>${ic}</span>${l}${id === 'requests' && pend ? `<em class="badge">${pend}</em>` : ''}</button>`).join('')}</nav></div>`;
+  const onSet = ui.ptab === 'settings';
+  const day = fmtDayLong(S.today);
+  const head = onSet
+    ? `<button class="pill" data-act="ptab" data-t="overview">‹ Home</button><div><b>Settings</b></div><small class="parent-date">${day}</small>`
+    : `<span class="avatar" style="--c:#8f7cff">${ui.parent.emoji}</span><div><b>Hi ${esc(ui.parent.name)}!</b></div><button class="pill switch-kids" data-act="home">Switch to kids</button><small class="parent-date">${day}</small>`;
+  return `<div class="shell parent${onSet ? ' on-settings' : ''}"><header class="top parent-top">${head}</header>
+  <div class="content">${inner}</div></div>`;
 }
 const who = t => t.by;
-function pOverview() {
-  const owed = kidList().reduce((a, k) => a + E.owedTotal(S, k.id), 0);
-  const cards = kidList().map(k => { const sp = bal(k.id, 'spend'), sv = bal(k.id, 'save'), w = E.waitingMoves(S, k.id);
-    const gv = E.giveSplit(S, k.id), gifts = E.giftEnvelopes(S, k.id).filter(e => E.envBalance(S, e.id) > 0);
-    const giftLine = gifts.map(e => `${esc(e.title)} ${fmt(E.envBalance(S, e.id))} (${esc(e.occasion)})`).join(' · ');
-    return `<section class="card kid-card" style="--c:${k.color}"><div class="card-h"><span class="who">${avatar(k)}<b>${k.name}</b><small>${k.grade}</small></span><b class="num-s">${fmt(E.owedTotal(S, k.id))}</b></div>
-    <div class="mini2"><div><small>💸 Spend</small><b>${fmt(sp)}</b></div><div><small>🐷 Save</small><b>${fmt(sv)}</b></div><div><small>🌱 Interest earned</small><b>${fmt(E.interestEarned(S, k.id))}</b></div></div>
-    <p class="muted">💛 Give <b>${fmt(gv.total)}</b> (kid ${fmt(gv.fromKid)} · family ${fmt(gv.fromParent)})${giftLine ? `<br>🎁 ${giftLine}` : ''}</p>
-    ${teaserBlock(k.id)}
-    <p class="muted">Allowance split: Save <b>${fmt(E.allowanceSplit(S, k.id).save)}</b> / Spend <b>${fmt(E.allowanceSplit(S, k.id).spend)}</b> · ${w.length ? w.map(m => E.moveReady(S, m) ? `Save→Spend ${fmt(m.cents)} <b>ready for ${k.name} to confirm</b>` : `Save→Spend ${fmt(m.cents)}: ${plural(E.moveDaysLeft(S, m), 'day')} left`).join('; ') : 'No Save withdrawals waiting'}</p>
-    <div class="actions"><button class="btn small" data-act="quickMoney" data-k="${k.id}" data-a="deposit">+ Deposit</button><button class="btn small" data-act="quickMoney" data-k="${k.id}" data-a="withdraw">− Withdraw</button></div></section>`; }).join('');
-  const feed = S.txs.slice().sort((a, b) => b.day - a.day || b.id - a.id);
-  return `<section class="total parent-total"><small>The bank holds IOUs for the kids totaling</small><div class="big">${fmt(owed)}</div><p class="muted">Includes Spend, Save, Give, and gift envelopes. Pretend money — you pay it out when you choose (store, Apple Cash).</p></section><div class="kidcards">${cards}</div>
-  <section class="card"><div class="card-h"><b>Recent activity</b></div><ul class="txs">${feed.slice(0, ui.more.pfeed ? 40 : 8).map(t => txRow(t, x => S.kids[t.kid].name + (x.by && x.by !== S.kids[t.kid].name ? ' · ' + x.by : ''))).join('')}</ul>${!ui.more.pfeed ? '<button class="link" data-act="more" data-k="pfeed">Show more</button>' : ''}</section>`;
+function pKidCard(k) {
+  const sp = bal(k.id, 'spend'), sv = bal(k.id, 'save'), gv = E.giveSplit(S, k.id);
+  const total = E.owedTotal(S, k.id);
+  const earned = E.interestEarned(S, k.id);
+  const gifts = E.giftEnvelopes(S, k.id).filter(e => E.envBalance(S, e.id) > 0);
+  const giftLine = gifts.map(e => `🎁 ${esc(e.title)} · ${fmt(E.envBalance(S, e.id))}`).join(' · ');
+  const quiet = [earned ? `includes ${fmt(earned)} interest` : '', giftLine].filter(Boolean).join(' · ');
+  return `<section class="card pkid" style="--c:${k.color}"><div class="card-h"><span class="who">${avatar(k)}<span><b>${k.name}</b><small>${k.grade}</small></span></span><b class="num-s">${fmt(total)}</b></div>
+    <div class="mini2 split3"><div><small>💸 Spend</small><b>${fmt(sp)}</b></div><div><small>🐷 Save</small><b>${fmt(sv)}</b></div><div><small>💛 Give</small><b>${fmt(gv.total)}</b></div></div>
+    ${quiet ? `<p class="quiet pkid-quiet">${quiet}</p>` : ''}</section>`;
 }
-function pRequests() {
+function pendingItems() {
   const spendPend = S.requests.filter(r => r.status === 'pending' && r.kind !== 'gift').sort((a, b) => a.id - b.id);
   const giftPend = S.requests.filter(r => r.status === 'pending' && r.kind === 'gift').sort((a, b) => a.id - b.id);
   const donPend = (S.donations || []).filter(d => d.status === 'pending').sort((a, b) => a.id - b.id);
-  const done = S.requests.filter(r => r.status !== 'pending').sort((a, b) => b.id - a.id).slice(0, 6);
-  const card = r => { const k = S.kids[r.kid]; return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants to spend ${fmt(r.cents)} on “${esc(r.what)}”</b><small>Asked ${fmtDay(r.day)} · ${k.name}'s Spend balance ${fmt(bal(k.id, 'spend'))}</small></div><div class="actions tight"><button class="btn primary small" data-act="decide" data-r="${r.id}" data-ok="1">Approve</button><button class="btn small" data-act="decide" data-r="${r.id}" data-ok="0">Not now</button></div></li>`; };
-  const giftCard = r => { const k = S.kids[r.kid], who = S.kids[r.forKid]; const env = (S.envelopes || []).find(e => e.id === r.envId); return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants to use ${fmt(r.cents)} from “${esc(env ? env.title : 'Gift')}” on “${esc(r.what)}”</b><small>Gift for ${who.name} · envelope has ${fmt(E.envBalance(S, r.envId))} · ${fmtDay(r.day)}</small></div><div class="actions tight"><button class="btn primary small" data-act="decide" data-r="${r.id}" data-ok="1">Approve</button><button class="btn small" data-act="decide" data-r="${r.id}" data-ok="0">Not now</button></div></li>`; };
+  const moves = S.moves.filter(m => m.status === 'waiting');
+  const spendCard = r => { const k = S.kids[r.kid]; return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants ${fmt(r.cents)} for “${esc(r.what)}”</b><small>Asked ${fmtDay(r.day)} · Spend has ${fmt(bal(k.id, 'spend'))}</small></div><div class="actions tight"><button class="btn primary small" data-act="decide" data-r="${r.id}" data-ok="1">Approve</button><button class="btn small" data-act="decide" data-r="${r.id}" data-ok="0">Not now</button></div></li>`; };
+  const giftCard = r => { const k = S.kids[r.kid], who = S.kids[r.forKid]; const env = (S.envelopes || []).find(e => e.id === r.envId); return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants ${fmt(r.cents)} from “${esc(env ? env.title : 'Gift')}” for “${esc(r.what)}”</b><small>Gift for ${who.name} · envelope has ${fmt(E.envBalance(S, r.envId))} · ${fmtDay(r.day)}</small></div><div class="actions tight"><button class="btn primary small" data-act="decide" data-r="${r.id}" data-ok="1">Approve</button><button class="btn small" data-act="decide" data-r="${r.id}" data-ok="0">Not now</button></div></li>`; };
   const donCard = d => { const k = S.kids[d.kid]; return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants to give to ${d.charityEmoji} ${esc(d.charityName)}</b><small>${esc(E.donationCaption(d, ui.parent.name))} · mark Donated after you give the money for real</small></div><div class="actions tight"><button class="btn primary small" data-act="decideDon" data-d="${d.id}" data-ok="1">Mark donated</button><button class="btn small" data-act="decideDon" data-d="${d.id}" data-ok="0">Cancel</button></div></li>`; };
-  const moves = S.moves.filter(m => m.status === 'waiting').map(m => { const k = S.kids[m.kid]; return `<li class="tx"><span class="tx-ic">⏳</span><div class="tx-m"><b>${k.name}: ${fmt(m.cents)} Save → Spend</b><small>${E.moveReady(S, m) ? 'Ready — waiting for ' + k.name + ' to confirm' : plural(E.moveDaysLeft(S, m), 'day') + ' left in the wait'} · no parent approval needed</small></div></li>`; }).join('');
-  return `<h2 class="h2">Spend requests</h2><ul class="txs preqs">${spendPend.map(card).join('') || '<li class="empty">All caught up 🎉</li>'}</ul>
-  <h2 class="h2">Gift-envelope spends</h2><p class="muted">These come out of a locked surprise envelope, not Spend.</p><ul class="txs preqs">${giftPend.map(giftCard).join('') || '<li class="empty">None waiting</li>'}</ul>
-  <h2 class="h2">Donations to mark</h2><p class="muted">Match money comes from you, not the kid's balance. After you give for real, tap Mark donated.</p><ul class="txs preqs">${donPend.map(donCard).join('') || '<li class="empty">None waiting</li>'}</ul>
-  <h2 class="h2">Kids' Save withdrawals</h2><p class="muted">Kids confirm these themselves after ${S.settings.coolingDays} days.</p><ul class="txs">${moves || '<li class="empty">None waiting</li>'}</ul>
-  <h2 class="h2">Recently answered</h2><ul class="txs">${done.map(r => `<li class="tx"><span class="tx-ic">${r.status === 'approved' ? '✅' : '💛'}</span><div class="tx-m"><b>${S.kids[r.kid].name}: ${esc(r.what)}</b><small>${r.status === 'approved' ? 'Approved' : 'Declined'} by ${esc(r.decidedBy)} · ${fmtDayShort(r.decidedDay)}</small></div><span class="amt">${fmt(r.cents)}</span></li>`).join('') || '<li class="empty">Nothing yet</li>'}</ul>`;
+  const moveRow = m => { const k = S.kids[m.kid]; return `<li class="tx quiet-move"><span class="tx-ic">⏳</span><div class="tx-m"><b>${k.name}: ${fmt(m.cents)} Save → Spend</b><small>${E.moveReady(S, m) ? 'Ready — waiting for ' + k.name + ' to confirm' : plural(E.moveDaysLeft(S, m), 'day') + ' left in the wait'}</small></div></li>`; };
+  const actionRows = spendPend.map(spendCard).join('') + giftPend.map(giftCard).join('') + donPend.map(donCard).join('');
+  const moveRows = moves.map(moveRow).join('');
+  if (!actionRows && !moveRows) return '';
+  return `<section class="pending-sec"><h2 class="h2">Waiting for you</h2><ul class="txs preqs">${actionRows}${moveRows}</ul></section>`;
 }
-function pMoney() {
-  const m = ui.pMoney, isD = m.action === 'deposit', types = isD ? E.DEPOSIT_TYPES : E.WITHDRAW_TYPES;
-  const feed = S.txs.filter(t => t.cat === 'deposit' && t.type !== 'allowance' || t.cat === 'spend' && t.type !== 'request' || t.type === 'allowance' && t.by !== 'Bank').sort((a, b) => b.day - a.day || b.id - a.id).slice(0, 8);
-  return `<h2 class="h2">Deposit or withdraw</h2><section class="card"><form data-form="pMoney" class="form">
-   <label>Who?</label><div class="seg">${kidList().map(k => `<label><input type="radio" name="kid" value="${k.id}" ${m.kid === k.id ? 'checked' : ''}><span>${k.emoji} ${k.name}</span></label>`).join('')}</div>
-   <label>What?</label><div class="seg"><label><input type="radio" name="action" value="deposit" ${isD ? 'checked' : ''} data-act="pAction"><span>＋ Deposit</span></label><label><input type="radio" name="action" value="withdraw" ${!isD ? 'checked' : ''} data-act="pAction"><span>－ Withdraw</span></label></div>
-   <label>Type</label><select name="type">${Object.entries(types).map(([k, v]) => `<option value="${k}">${v.emoji} ${v.label}${k === 'iou' ? ' (money I owe them)' : k === 'apple' ? ' (logged manually)' : ''}</option>`).join('')}</select>
-   <label>Bucket</label><div class="seg"><label><input type="radio" name="bucket" value="spend" checked><span>💸 Spend</span></label><label><input type="radio" name="bucket" value="save"><span>🐷 Save</span></label></div>
-   <label>Amount</label><div class="amt-in"><span>$</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="0.00" required></div>
-   <label>Note <small>(optional)</small></label><input name="note" maxlength="40" placeholder="${isD ? 'Raked leaves' : 'What was it for?'}">
-   <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">${isD ? 'Add to their bank' : 'Take out'}</button></form>
-   ${!isD ? '<p class="info">⌚ <b>Apple Cash payout</b> is for later, when the kids have Apple Watches. Sending Apple Cash happens in your Wallet app; here you just <b>log it by hand</b> so the balance stays right. Nothing is sent automatically.</p>' : '<p class="info">💡 An IOU is money you owe them. Deposit it here and the kid sees it right away — pay out later.</p>'}</section>
-  <h2 class="h2">Add a surprise gift envelope</h2>
-  <section class="card"><form data-form="giftEnv" class="form">
-   <label>Who holds it? <small>(the other sister won't see this)</small></label>
-   <div class="seg">${kidList().map(k => `<label><input type="radio" name="kid" value="${k.id}" ${m.kid === k.id ? 'checked' : ''}><span>${k.emoji} ${k.name}</span></label>`).join('')}</div>
-   <label>It's a gift for</label>
-   <div class="seg">${kidList().map(k => `<label><input type="radio" name="forKid" value="${k.id}"><span>${k.emoji} ${k.name}</span></label>`).join('')}</div>
-   <label>Occasion</label><input name="occasion" maxlength="40" placeholder="Amelia's birthday" required>
-   <label>Amount</label><div class="amt-in"><span>$</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="20.00" required></div>
-   <p class="form-err" role="alert"></p>
-   <p class="info">It lands in a locked envelope, earns no interest, and can only be spent on a gift for that sister after you approve it.</p>
-   <button class="btn primary wide" type="submit">Add gift envelope</button></form></section>
-  <h2 class="h2">Add money to Give</h2>
-  <section class="card"><form data-form="addGive" class="form">
-   <label>Whose Give envelope?</label>
-   <div class="seg">${kidList().map(k => `<label><input type="radio" name="kid" value="${k.id}" ${m.kid === k.id ? 'checked' : ''}><span>${k.emoji} ${k.name}</span></label>`).join('')}</div>
-   <label>Amount</label><div class="amt-in"><span>$</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="50.00" required></div>
-   <p class="form-err" role="alert"></p>
-   <p class="info">This is family money for giving. It is <b>not</b> matched again. Kids can also move their own Spend or Save into Give, and you can match <b>their</b> part.</p>
-   <button class="btn primary wide" type="submit">Add to Give</button></form></section>
-  <h2 class="h2">Recent grown-up entries</h2><ul class="txs">${feed.map(t => txRow(t, x => S.kids[x.kid].name + (x.by && x.by !== S.kids[x.kid].name ? ' · ' + x.by : ''))).join('')}</ul>`;
+function pOverview() {
+  const owed = kidList().reduce((a, k) => a + E.owedTotal(S, k.id), 0);
+  const cards = kidList().map(pKidCard).join('');
+  const feed = S.txs.slice().sort((a, b) => b.day - a.day || b.id - a.id);
+  return `<section class="total parent-total"><small>Together</small><div class="big">${fmt(owed)}</div></section>
+  <div class="kidcards">${cards}</div>
+  ${pendingItems()}
+  <section class="card parent-acts-card"><div class="actions parent-acts"><button class="btn" data-act="openDeposit">💵 Deposit</button><button class="btn" data-act="openChores">🧹 Chores</button><button class="btn" data-act="openGiftEnv">🎁 Gift envelope</button></div>
+    <p class="fine acts-more"><button type="button" class="link" data-act="openWithdraw">Withdraw</button> · <button type="button" class="link" data-act="openAddGive">Add to Give</button></p></section>
+  <section class="card"><div class="card-h"><b>Latest</b></div><ul class="txs">${feed.slice(0, ui.more.pfeed ? 40 : 8).map(t => txRow(t, x => S.kids[t.kid].name + (x.by && x.by !== S.kids[t.kid].name ? ' · ' + x.by : ''))).join('')}</ul>${!ui.more.pfeed ? '<button class="link" data-act="more" data-k="pfeed">Show more</button>' : ''}</section>`;
+}
+function moneySheet(opts) {
+  const action = opts.action || 'deposit', isD = action === 'deposit';
+  const kid = opts.kid || (ui.pMoney && ui.pMoney.kid) || (kidList()[0] && kidList()[0].id);
+  const preset = opts.type || '';
+  ui.pMoney = { kid, action, type: preset };
+  const types = isD ? E.DEPOSIT_TYPES : E.WITHDRAW_TYPES;
+  const title = !isD ? 'Withdraw' : (preset === 'chores' ? 'Chore money' : 'Deposit');
+  const typeField = (isD && preset && types[preset])
+    ? `<input type="hidden" name="type" value="${preset}">`
+    : `<label>Type</label><select name="type">${Object.entries(types).map(([k, v]) => `<option value="${k}" ${preset === k ? 'selected' : ''}>${v.emoji} ${v.label}${k === 'iou' ? ' (money I owe them)' : k === 'apple' ? ' (logged manually)' : ''}</option>`).join('')}</select>`;
+  const info = !isD
+    ? '<p class="info">⌚ <b>Apple Cash payout</b> is for later, when the kids have Apple Watches. Sending Apple Cash happens in your Wallet app; here you just <b>log it by hand</b> so the balance stays right.</p>'
+    : (preset === 'chores' ? '<p class="fine">This is paid into their Spend or Save, however you choose.</p>' : '<p class="info">💡 An IOU is money you owe them. Deposit it here and the kid sees it right away — pay out later.</p>');
+  const go = !isD ? 'Take out' : (preset === 'chores' ? 'Add chore money' : 'Add to their bank');
+  sheet(`<div class="sheet-h"><b>${title}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+    <form data-form="pMoney" class="form"><input type="hidden" name="action" value="${action}">
+    <label>Who?</label><div class="seg">${kidList().map(k => `<label><input type="radio" name="kid" value="${k.id}" ${kid === k.id ? 'checked' : ''}><span>${k.emoji} ${k.name}</span></label>`).join('')}</div>
+    ${typeField}
+    <label>Bucket</label><div class="seg"><label><input type="radio" name="bucket" value="spend" checked><span>💸 Spend</span></label><label><input type="radio" name="bucket" value="save"><span>🐷 Save</span></label></div>
+    <label>Amount</label><div class="amt-in"><span>$</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="0.00" required></div>
+    <label>Note <small>(optional)</small></label><input name="note" maxlength="40" placeholder="${preset === 'chores' ? 'Fed the dog' : isD ? 'Raked leaves' : 'What was it for?'}">
+    <p class="form-err" role="alert"></p>${info}<button class="btn primary wide" type="submit">${go}</button></form>`);
+}
+function giftEnvSheet() {
+  const kid = (ui.pMoney && ui.pMoney.kid) || (kidList()[0] && kidList()[0].id);
+  sheet(`<div class="sheet-h"><b>🎁 Gift envelope</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+    <form data-form="giftEnv" class="form">
+    <label>Who holds it? <small>(the other sister won't see this)</small></label>
+    <div class="seg">${kidList().map(k => `<label><input type="radio" name="kid" value="${k.id}" ${kid === k.id ? 'checked' : ''}><span>${k.emoji} ${k.name}</span></label>`).join('')}</div>
+    <label>It's a gift for</label>
+    <div class="seg">${kidList().map(k => `<label><input type="radio" name="forKid" value="${k.id}"><span>${k.emoji} ${k.name}</span></label>`).join('')}</div>
+    <label>Occasion</label><input name="occasion" maxlength="40" placeholder="Amelia's birthday" required>
+    <label>Amount</label><div class="amt-in"><span>$</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="20.00" required></div>
+    <p class="form-err" role="alert"></p>
+    <p class="info">It lands in a locked envelope, earns no interest, and can only be spent on a gift for that sister after you approve it.</p>
+    <button class="btn primary wide" type="submit">Add gift envelope</button></form>`);
+}
+function addGiveSheet() {
+  const kid = (ui.pMoney && ui.pMoney.kid) || (kidList()[0] && kidList()[0].id);
+  sheet(`<div class="sheet-h"><b>💛 Add to Give</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+    <form data-form="addGive" class="form">
+    <label>Whose Give envelope?</label>
+    <div class="seg">${kidList().map(k => `<label><input type="radio" name="kid" value="${k.id}" ${kid === k.id ? 'checked' : ''}><span>${k.emoji} ${k.name}</span></label>`).join('')}</div>
+    <label>Amount</label><div class="amt-in"><span>$</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="50.00" required></div>
+    <p class="form-err" role="alert"></p>
+    <p class="info">This is family money for giving. It is <b>not</b> matched again. Kids can also move their own Spend or Save into Give, and you can match <b>their</b> part.</p>
+    <button class="btn primary wide" type="submit">Add to Give</button></form>`);
 }
 function realSettings() {
   return `<h2 class="h2">PINs &amp; passcodes</h2><section class="card"><form data-form="kidPin" class="form"><label>Set a kid's PIN <small>(4 numbers)</small></label>
@@ -624,12 +643,39 @@ function realSettings() {
    <p class="form-err" role="alert"></p><button class="btn wide" type="submit">Change my passcode</button></form></section>
   <section class="card"><h3>⏰ Automatic money</h3><p class="muted">The bank pays allowance on ${E.DOWS[S.settings.allowanceDow]}s at ${S.settings.allowanceHour || 8}:00 and interest on the 1st, by itself. Safe to check anytime:</p><button class="btn wide" data-act="jobsDry">🧪 Check what's due (dry run)</button></section>`;
 }
+function themeBlock() {
+  const p = themePref();
+  const opt = (id, ic, label, sub) => `<button class="${p === id ? 'on' : ''}" data-act="setTheme" data-t="${id}">${ic} <b>${label}</b><div class="muted" style="margin:0">${sub}</div></button>`;
+  return `<p class="l">Color theme</p><div class="theme-opts">${opt('light', '☀️', 'Light', 'Always use the sunny look')}${opt('dark', '🌙', 'Dark', 'Always use the nighttime look')}${opt('auto', '📱', 'Auto', 'Match this iPad or phone')}</div>`;
+}
+function deviceSettingsCard() {
+  if (isReal()) {
+    const host = (() => { try { return new URL(dev.apiUrl).host; } catch (e) { return '?'; } })();
+    const tail = String(dev.familyCode || '').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
+    const st = ({ ok: 'Synced', syncing: 'Syncing…', offline: 'Can’t reach the bank — will retry' })[syncState] || syncState;
+    return `<section class="card"><div class="card-h"><b>This device</b></div>
+      <p class="muted">Connected to our family bank <span class="muted">(${esc(host)}, family code ending in <code>${esc(tail)}</code>)</span>.</p>
+      <p class="today">Status: <b>${esc(st)}</b></p>
+      <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
+      <button class="btn danger wide" data-act="forgetAsk">Forget this device</button></section>`;
+  }
+  return `<section class="card"><div class="card-h"><b>Demo</b></div>
+    <p class="demo-note">Demo only — these buttons speed up time so you can try allowance and interest.</p>
+    <p class="today">Pretend today: <b>${fmtDayLong(S.today)}</b></p>
+    <div class="actions"><button class="btn primary" data-act="ff" data-n="week">⏩ Fast-forward 1 week</button><button class="btn primary" data-act="ff" data-n="month">⏭️ Fast-forward 1 month</button></div>
+    <p class="fine">1 week pays an allowance. 1 month crosses the 1st, so interest posts and a statement appears. Try 2 weeks (tap twice) to finish a cooling-off wait.</p>
+    <div class="hintbox"><b>Demo logins</b><br>Cora <code>1111</code> · Amelia <code>2222</code> · Grown-ups <code>0000</code></div>
+    <button class="btn danger wide" data-act="resetAsk">↺ Reset demo</button>
+    ${dev && dev.real ? '<button class="btn wide" data-act="useReal">🐷 Back to our family bank</button>' : '<button class="btn wide" data-act="setupDevice">📱 Set up this device for real</button>'}</section>`;
+}
 function pSettings() {
   const s = S.settings, pc = b => (b / 100).toString();
   const devices = canPairQr() ? `<section class="card"><div class="card-h"><b>Devices</b></div>
     <p class="muted">Add a phone or iPad by showing a QR code the new device can scan. The code works for 5 minutes and only once.</p>
     <button class="btn primary wide" data-act="addDevice">📱 Add a device</button></section>` : '';
-  return `<h2 class="h2">Settings</h2>${devices}<section class="card"><form data-form="settings" class="form">
+  return `${themeBlock()}
+  ${deviceSettingsCard()}
+  ${devices}<section class="card"><form data-form="settings" class="form">
    <label>Weekly allowance (each kid)</label><div class="amt-in"><span>$</span><input name="allow" inputmode="decimal" value="${(s.allowanceCents / 100).toFixed(2)}"></div>
    <label>Allowance day</label><select name="dow">${E.DOWS.map((d, i) => `<option value="${i}" ${s.allowanceDow === i ? 'selected' : ''}>${d}</option>`).join('')}</select>
    <label>Spend interest (per year, paid monthly at ÷12)</label><div class="amt-in"><input name="spend" inputmode="decimal" value="${pc(s.spendAprBps)}"><span>% / year</span></div>
@@ -661,7 +707,7 @@ function summarize(ev) {
   for (const d of pd) { out.push(`<li>🌱 <b>Interest posted ${fmtDayShort(d)}</b><ul>${S.kidOrder.map(k => { const sp = ints.find(e => e.day === d && e.kid === k && e.bucket === 'spend'), sv = ints.find(e => e.day === d && e.kid === k && e.bucket === 'save'); return `<li>${SUMMARY_NAME(k)}: Spend +${fmt(sp ? sp.cents : 0)}, Save +${fmt(sv ? sv.cents : 0)}</li>`; }).join('')}</ul></li>`); }
   if (pd.length) out.push('<li>📄 A new monthly statement is ready in each kid\'s app.</li>');
   for (const e of ev.filter(e => e.kind === 'moveReady')) out.push(`<li>🎉 ${SUMMARY_NAME(e.kid)}'s ${fmt(e.cents)} Save withdrawal finished its ${S.settings.coolingDays}-day wait. ${SUMMARY_NAME(e.kid)} can confirm or cancel now.</li>`);
-  for (const e of ev.filter(e => e.kind === 'teaserEnded')) out.push(`<li>⭐ ${SUMMARY_NAME(e.kid)} reached the bonus-interest limit — Save drops to ${fmtPct(S.settings.saveAfterBps)} a month.</li>`);
+  for (const e of ev.filter(e => e.kind === 'teaserEnded')) out.push(`<li>${SUMMARY_NAME(e.kid)}'s Save interest reached ${fmt(S.settings.teaserCapCents)} — Save now earns ${fmtPct(S.settings.saveAfterBps)} a month.</li>`);
   return out.join('');
 }
 function deviceMenu() {
@@ -674,9 +720,8 @@ function deviceMenu() {
   <button class="btn danger wide" data-act="forgetAsk">Forget this device</button>`);
 }
 function settingsMenu() {
-  const p = themePref();
-  const opt = (id, ic, label, sub) => `<button class="${p === id ? 'on' : ''}" data-act="setTheme" data-t="${id}">${ic} <b>${label}</b><div class="muted" style="margin:0">${sub}</div></button>`;
-  const theme = `<p class="l">Color theme</p><div class="theme-opts">${opt('light', '☀️', 'Light', 'Always use the sunny look')}${opt('dark', '🌙', 'Dark', 'Always use the nighttime look')}${opt('auto', '📱', 'Auto', 'Match this iPad or phone')}</div>`;
+  if (ui.screen === 'parent') { closeSheet(); ui.ptab = 'settings'; scrollTo(0, 0); return; }
+  const theme = themeBlock();
   if (isReal()) {
     const host = (() => { try { return new URL(dev.apiUrl).host; } catch (e) { return '?'; } })();
     const tail = String(dev.familyCode || '').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
@@ -687,7 +732,7 @@ function settingsMenu() {
       <p class="today">Status: <b>${esc(st)}</b></p>
       <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
       <button class="btn danger wide" data-act="forgetAsk">Forget this device</button>`);
-    return;
+    return true;
   }
   sheet(`<div class="sheet-h"><b>⚙️ Settings</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
       ${theme}
@@ -698,6 +743,7 @@ function settingsMenu() {
   <div class="hintbox"><b>Demo logins</b><br>Cora <code>1111</code> · Amelia <code>2222</code> · Grown-ups <code>0000</code></div>
   <button class="btn danger wide" data-act="resetAsk">↺ Reset demo</button>
   ${dev && dev.real ? '<button class="btn wide" data-act="useReal">🐷 Back to our family bank</button>' : '<button class="btn wide" data-act="setupDevice">📱 Set up this device for real</button>'}`);
+  return true;
 }
 
 // ---------- talking to the bank (real mode) ----------
@@ -833,7 +879,7 @@ const forms = {
   async pMoney(fd) {
     const a = fd.get('action'), args = { kid: fd.get('kid'), bucket: fd.get('bucket'), type: fd.get('type'), cents: amt(fd, 'amt'), memo: String(fd.get('note') || '').trim() };
     ui.pMoney = { kid: args.kid, action: a }; await act(a === 'deposit' ? 'deposit' : 'withdraw', args);
-    toast((a === 'deposit' ? 'Deposited ' : 'Withdrew ') + fmt(args.cents) + (a === 'deposit' ? ' for ' : ' from ') + S.kids[args.kid].name);
+    closeSheet(); toast((a === 'deposit' ? 'Deposited ' : 'Withdrew ') + fmt(args.cents) + (a === 'deposit' ? ' for ' : ' from ') + S.kids[args.kid].name);
   },
   async settings(fd) {
     const g = (n, f) => { const v = f(fd.get(n)); if (v === null) throw new Error('Check the numbers — use plain numbers like 5 or 0.8'); return v; };
@@ -848,8 +894,8 @@ const forms = {
   async toGive(fd) { const from = fd.get('from'); await act('moveToGive', { fromBucket: from, cents: amt(fd, 'amt') }); closeSheet(); toast('Moved to Give 💛'); },
   async giftSpend(fd) { await act('requestGiftSpend', { envId: +fd.get('env'), cents: amt(fd, 'amt'), what: String(fd.get('what') || '').trim() }); closeSheet(); toast('Request sent — a grown-up will take a look 🎁'); },
   async donate(fd) { await act('requestDonate', { charityId: fd.get('cid'), cents: amt(fd, 'amt'), fromBucket: fd.get('from') || 'give' }); closeSheet(); toast('Asked a grown-up to donate 💛'); },
-  async giftEnv(fd) { const kid = fd.get('kid'), forKid = fd.get('forKid'); await act('addGiftEnvelope', { kid, forKid, occasion: String(fd.get('occasion') || '').trim(), cents: amt(fd, 'amt') }); toast('Gift envelope added for ' + S.kids[kid].name + ' (hidden from ' + S.kids[forKid].name + ')'); },
-  async addGive(fd) { await act('addToGive', { kid: fd.get('kid'), cents: amt(fd, 'amt') }); toast('Added to ' + S.kids[fd.get('kid')].name + "'s Give 💛"); },
+  async giftEnv(fd) { const kid = fd.get('kid'), forKid = fd.get('forKid'); await act('addGiftEnvelope', { kid, forKid, occasion: String(fd.get('occasion') || '').trim(), cents: amt(fd, 'amt') }); closeSheet(); toast('Gift envelope added for ' + S.kids[kid].name + ' (hidden from ' + S.kids[forKid].name + ')'); },
+  async addGive(fd) { await act('addToGive', { kid: fd.get('kid'), cents: amt(fd, 'amt') }); closeSheet(); toast('Added to ' + S.kids[fd.get('kid')].name + "'s Give 💛"); },
   async pairCode(fd) {
     const short = String(fd.get('short') || '').replace(/\D/g, '');
     if (short.length !== 8) throw new Error('Type the 8-digit code from the other device.');
@@ -897,7 +943,7 @@ const A = {
   more(el) { ui.more[el.dataset.k] = true; },
   async split(el) { if (ui.busy) return true; const k = S.kids[ui.kid], pct = Math.max(0, Math.min(100, k.savePct + +el.dataset.d)); if (isReal()) { k.savePct = pct; render(); } await act('setSplit', { pct }); },
   askSpend() { const k = ui.kid; sheet(`<div class="sheet-h"><b>🛍️ Can I spend…?</b><button class="x" data-act="closeSheet">×</button></div><form data-form="spendReq" class="form"><label>How much?</label>${amtField('amt', bal(k, 'spend'))}<label>What for?</label><input name="what" maxlength="40" placeholder="Slime, a book, ice cream…" required><p class="form-err" role="alert"></p><p class="fine">You have ${fmt(bal(k, 'spend'))} in Spend. A grown-up has to say yes.</p><button class="btn primary wide" type="submit">Send request</button></form>`); return true; },
-  toSave() { const k = ui.kid; sheet(`<div class="sheet-h"><b>🐷 Move to Save</b><button class="x" data-act="closeSheet">×</button></div><form data-form="moveSpend" class="form"><label>How much?</label>${amtField('amt', bal(k, 'spend'))}<p class="form-err" role="alert"></p><p class="fine">Moving to Save is instant, and Save earns bonus interest!</p><button class="btn primary wide" type="submit">Move it</button></form>`); return true; },
+  toSave() { const k = ui.kid; sheet(`<div class="sheet-h"><b>🐷 Move to Save</b><button class="x" data-act="closeSheet">×</button></div><form data-form="moveSpend" class="form"><label>How much?</label>${amtField('amt', bal(k, 'spend'))}<p class="form-err" role="alert"></p><p class="fine">Moving to Save is instant. Save earns interest each month.</p><button class="btn primary wide" type="submit">Move it</button></form>`); return true; },
   askMove() { const k = ui.kid, max = E.movableSave(S, k); sheet(`<div class="sheet-h"><b>⏳ Move Save → Spend</b><button class="x" data-act="closeSheet">×</button></div><form data-form="moveSave" class="form"><label>How much?</label>${amtField('amt', max)}<p class="form-err" role="alert"></p><p class="info">You'll wait <b>${S.settings.coolingDays} days</b> (until ${fmtDay(S.today + S.settings.coolingDays)}). The money stays in Save and keeps earning. Then you pick: move it or cancel.</p><button class="btn primary wide" type="submit">Start the wait</button></form>`); return true; },
   newGoal() { sheet(`<div class="sheet-h"><b>🎯 New goal</b><button class="x" data-act="closeSheet">×</button></div><form data-form="goal" class="form"><label>Pick a picture</label><div class="emojis">${['🦄', '🎮', '🎨', '🧸', '🚲', '📚', '🎧', '🏰', '⚽', '🐶', '🧩', '⭐'].map((e, i) => `<label><input type="radio" name="emoji" value="${e}" ${i === 0 ? 'checked' : ''}><span>${e}</span></label>`).join('')}</div><label>What are you saving for?</label><input name="name" maxlength="28" placeholder="New bike" required><label>How much does it cost?</label><div class="amt-in big"><span>$</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="0.00" required></div><p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Add goal</button></form>`); return true; },
   async delGoal(el) { await act('removeGoal', { id: +el.dataset.g }); toast('Goal removed'); },
@@ -983,10 +1029,14 @@ const A = {
   async delCharity(el) { await act('removeCharity', { id: el.dataset.id }); toast('Removed'); },
 
   pAction(el) { const f = el.closest('form'), fd = new FormData(f); ui.pMoney = { kid: fd.get('kid'), action: fd.get('action') }; },
-  quickMoney(el) { ui.pMoney = { kid: el.dataset.k, action: el.dataset.a }; ui.ptab = 'money'; scrollTo(0, 0); },
+  openDeposit() { moneySheet({ action: 'deposit', kid: ui.pMoney && ui.pMoney.kid }); return true; },
+  openChores() { moneySheet({ action: 'deposit', type: 'chores', kid: ui.pMoney && ui.pMoney.kid }); return true; },
+  openWithdraw() { moneySheet({ action: 'withdraw', kid: ui.pMoney && ui.pMoney.kid }); return true; },
+  openGiftEnv() { giftEnvSheet(); return true; },
+  openAddGive() { addGiveSheet(); return true; },
   fill(el) { const i = el.closest('form').querySelector('input[name=amt]'); i.value = el.dataset.v; i.focus(); return true; },
-  demoMenu() { settingsMenu(); return true; },
-  settingsMenu() { settingsMenu(); return true; },
+  demoMenu() { return settingsMenu(); },
+  settingsMenu() { return settingsMenu(); },
   useDemo() { closeSheet(); const real = isReal() ? { apiUrl: dev.apiUrl, familyCode: dev.familyCode } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', real }; setJSON(DEVICE_KEY, dev); sess = null; S = load(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
   useReal() { closeSheet(); if (!dev || !dev.real) return A.setupDevice(); dev = { mode: 'real', ...dev.real }; setJSON(DEVICE_KEY, dev); profiles = getJSON(PROFILES_KEY); S = profileState(profiles); ui.kid = null; ui.parent = null; ui.screen = 'home'; refreshProfiles(); },
   setupDevice() { closeSheet(); stopScan(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; },
@@ -1038,9 +1088,9 @@ const A = {
       else throw err;
     }
   },
-  themeMenu() { settingsMenu(); return true; },
+  themeMenu() { return settingsMenu(); },
 
-  setTheme(el) { try { localStorage.setItem(THEME_KEY, el.dataset.t); } catch (e) {} applyTheme(); closeSheet(); toast(el.dataset.t === 'auto' ? 'Theme follows this device' : 'Theme set to ' + el.dataset.t); return true; },
+  setTheme(el) { try { localStorage.setItem(THEME_KEY, el.dataset.t); } catch (e) {} applyTheme(); closeSheet(); toast(el.dataset.t === 'auto' ? 'Theme follows this device' : 'Theme set to ' + el.dataset.t); if (ui.screen === 'parent' && ui.ptab === 'settings') return; return true; },
   projMode(el) { ui.projMode = el.dataset.m; },
   projSave(el) {
     ui.weeklySave = +el.value;
@@ -1185,8 +1235,8 @@ function render() {
   const app = $('#app'); const scr = ui.screen; let html;
   if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho(); else if (scr === 'pair') html = viewPair(); else if (scr === 'scan') html = viewScan();
   else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[ui.tab](k)); }
-  else html = parentShell({ overview: pOverview, requests: pRequests, money: pMoney, settings: pSettings }[ui.ptab]());
-  app.className = 'screen-' + scr; app.innerHTML = html;
+  else html = parentShell((ui.ptab === 'settings' ? pSettings : pOverview)());
+  app.className = 'screen-' + scr + (scr === 'parent' && ui.ptab === 'settings' ? ' ptab-settings' : ''); app.innerHTML = html;
   afterRender();
 }
 
@@ -1231,5 +1281,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=9').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=10').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); }, setFeatures: f => { apiFeatures = Object.assign({}, apiFeatures, f || {}); } };
