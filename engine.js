@@ -135,6 +135,13 @@ export function spendToSave(s, { kid, cents }) {
 export function addGoal(s, { kid, name, cents, emoji }) { posCents(cents); name = String(name || '').trim(); if (!name) err('Name your goal.'); const g = { id: id(s), kid, name, cents, emoji: emoji || '⭐', created: s.today }; s.goals.push(g); return g; }
 export function removeGoal(s, gid) { s.goals = s.goals.filter(g => g.id !== gid); }
 export function setSplit(s, kid, pct) { s.kids[kid].savePct = Math.max(0, Math.min(100, Math.round(pct))); }
+export const KID_EMOJIS = ['🦄','🦊','🐱','🐶','🐻','🐼','🐨','🦁','🐯','🐸','🐵','🐰','🐮','🐷','🐙','🦋','🐝','🐢','🐬','🐳','🐧','🦉','🐤','🌸','🌈','⭐','🌙','🎈','🎀','⚽','🎮','🎨','📚','🎵','🍕','🍦','🍓','🚀'];
+export function setKidEmoji(s, kid, emoji) {
+  emoji = String(emoji || '').trim();
+  if (!KID_EMOJIS.includes(emoji)) err('Pick a picture from the list.');
+  if (!s.kids[kid]) err('Unknown kid.');
+  s.kids[kid].emoji = emoji;
+}
 export const allowanceSplit = (s, kid) => { const a = s.settings.allowanceCents; const save = roundDiv(a * s.kids[kid].savePct, 100); return { save, spend: a - save }; };
 export const nextAllowanceDay = s => { let d = s.today + 1; while (dow(d) !== s.settings.allowanceDow) d++; return d; };
 

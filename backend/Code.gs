@@ -517,6 +517,17 @@ var KID_ACTIONS = {
     k.savePct = pct; update_('Kids', k);
     return { pct: pct };
   },
+  // New in v4: a kid may change their own profile emoji. Until this is redeployed,
+  // the website keeps the choice on the device only.
+  setKidEmoji: function (s, a) {
+    var e = String(a.emoji || '').trim();
+    var allowed = ['🦄','🦊','🐱','🐶','🐻','🐼','🐨','🦁','🐯','🐸','🐵','🐰','🐮','🐷','🐙','🦋','🐝','🐢','🐬','🐳','🐧','🦉','🐤','🌸','🌈','⭐','🌙','🎈','🎀','⚽','🎮','🎨','📚','🎵','🍕','🍦','🍓','🚀'];
+    if (allowed.indexOf(e) < 0) throw bad_('Pick a picture from the list.');
+    var k = rows_('Kids').filter(function (x) { return x.id === s.kid; })[0];
+    if (!k) throw bad_('Unknown kid.');
+    k.emoji = e; update_('Kids', k);
+    return { emoji: e };
+  },
 };
 
 function sibTransfer_(from, to, c, note, actor, relatedId) {

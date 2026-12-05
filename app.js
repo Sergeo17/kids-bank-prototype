@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=3';
+import * as E from './engine.js?v=4';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -44,6 +44,18 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const kidList = () => S.kidOrder.map(k => S.kids[k]);
 const sister = kid => S.kids[E.siblingOf(S, kid)];
+const EMOJI_KEY = 'piggy-bank-emoji-v1';
+const KID_EMOJIS = E.KID_EMOJIS;
+function emojiOverrides() { return getJSON(EMOJI_KEY) || {}; }
+function applyEmojiOverrides() {
+  const o = emojiOverrides();
+  Object.keys(o).forEach(id => { if (S.kids && S.kids[id] && o[id]) S.kids[id].emoji = o[id]; });
+}
+function rememberEmoji(kid, emoji) {
+  const o = emojiOverrides(); o[kid] = emoji; setJSON(EMOJI_KEY, o);
+  if (S.kids[kid]) S.kids[kid].emoji = emoji;
+}
+
 const bucketWord = t => ({ spend: 'Spend', save: 'Save', give: 'Give', gift: 'Gift' }[t.bucket] || '');
 const matchLabel = () => { const b = S.settings.matchBps || 0; return b === 0 ? 'off' : b === 5000 ? '0.5×' : b === 20000 ? '2×' : (b / 10000).toString().replace(/\.0$/, '') + '×'; };
 const bal = (k, b) => E.balance(S, k, b);
@@ -61,8 +73,6 @@ function applyTheme() {
   document.documentElement.setAttribute('data-resolved', r);
   const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = r === 'dark' ? '#241c20' : '#ffb3c1';
   const bar = document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]'); if (bar) bar.content = r === 'dark' ? 'black-translucent' : 'default';
-  const fab = document.getElementById('theme-fab');
-  if (fab) { fab.textContent = r === 'dark' ? '🌙 Dark' : '☀️ Light'; fab.setAttribute('aria-label', 'Color theme, now ' + (p === 'auto' ? 'auto' : r)); }
 }
 applyTheme();
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themePref() === 'auto') applyTheme(); }); } catch (e) {}
@@ -204,38 +214,33 @@ function viewParentWho() {
 function kidShell(inner) {
   const k = S.kids[ui.kid]; const tabs = [['home', '🏠', 'Home'], ['spend', '💸', 'Spend'], ['save', '🐷', 'Save'], ['give', '💛', 'Give'], ['grow', '🌱', 'Grow'], ['stmts', '📄', 'Stmt']];
   const waiting = E.waitingMoves(S, k.id).filter(m => E.moveReady(S, m)).length;
-  const giveN = (S.sibReqs.filter(r => r.to === k.id && r.status === 'pending').length) + (S.donations.filter(d => d.kid === k.id && d.status === 'pending').length) + (E.visibleEnvelopes(S, k.id).filter(e => e.kind === 'gift' && E.envBalance(S, e.id) > 0).length ? 0 : 0);
-  const pendSib = S.sibReqs.filter(r => r.to === k.id && r.status === 'pending').length;
-  return `<div class="shell kid" style="--c:${k.color}"><header class="top">${avatar(k)}<div><b>Hi ${k.name}!</b><small>${fmtDayLong(S.today)}</small></div><button class="pill" data-act="home">Log out</button></header>
+  return `<div class="shell kid" style="--c:${k.color}"><header class="top"><button class="avatar-btn" data-act="pickEmoji" aria-label="Change my picture">${avatar(k)}</button><div><b>Hi ${k.name}!</b><small>${fmtDayLong(S.today)}</small></div><button class="pill" data-act="home">Log out</button></header>
   <div class="content">${inner}</div>
-  <nav class="tabs">${tabs.map(([id, ic, l]) => `<button class="${ui.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}"><span>${ic}</span>${l}${id === 'save' && waiting ? '<em class="badge">!</em>' : ''}${id === 'give' && pendSib ? '<em class="badge">!</em>' : ''}</button>`).join('')}</nav></div>`;
+  <nav class="tabs">${tabs.map(([id, ic, l]) => `<button class="${ui.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}"><span>${ic}</span>${l}${id === 'save' && waiting ? '<em class="badge">!</em>' : ''}</button>`).join('')}</nav></div>`;
 }
 
 function kidHome(k) {
-  const sp = bal(k.id, 'spend'), sv = bal(k.id, 'save'), pend = S.requests.filter(r => r.kid === k.id && r.status === 'pending').length;
+  const sp = bal(k.id, 'spend'), sv = bal(k.id, 'save');
   const ready = E.waitingMoves(S, k.id).filter(m => E.moveReady(S, m));
-  const lp = lastPayday(k.id), split = E.allowanceSplit(S, k.id), nd = E.nextAllowanceDay(S);
-  const sis = sister(k.id);
-  const sibPend = S.sibReqs.filter(r => r.to === k.id && r.status === 'pending').length;
+  const split = E.allowanceSplit(S, k.id), nd = E.nextAllowanceDay(S);
   const give = E.giveSplit(S, k.id);
   const gifts = E.visibleEnvelopes(S, k.id).filter(e => e.kind === 'gift' && E.envBalance(S, e.id) > 0);
-  const banners = (ready.length ? `<button class="banner good" data-act="tab" data-t="save">🎉 Your Save money is ready to move! Tap to decide.</button>` : '') + (pend ? `<button class="banner" data-act="tab" data-t="spend">⏳ ${plural(pend, 'request')} waiting for a grown-up</button>` : '') + (sibPend ? `<button class="banner good" data-act="tab" data-t="give">💌 ${sis.name} asked you to pay — take a look</button>` : '');
-  const extra = `<div class="grid2">
+  const earned = E.interestEarned(S, k.id);
+  const note = ready.length ? `<p class="quiet-note">Your wait is over — you can move money to Spend. <button type="button" class="link" data-act="tab" data-t="save">Take a look</button></p>` : '';
+  const extra = `<div class="${gifts.length ? 'grid2' : ''}">
     <button class="bucket giveb" data-act="tab" data-t="give"><span class="b-ic">💛</span><small>Give</small><div class="num">${fmt(give.total)}</div><em>for helping others</em></button>
-    ${gifts.length ? `<button class="bucket giftb" data-act="tab" data-t="give"><span class="b-ic">🎁</span><small>${esc(gifts[0].title)}</small><div class="num">${fmt(gifts.reduce((a, e) => a + E.envBalance(S, e.id), 0))}</div><em>a surprise you're holding</em></button>` : `<button class="bucket giftb" data-act="tab" data-t="give"><span class="b-ic">💌</span><small>With ${esc(sis.name)}</small><div class="num" style="font-size:1.3rem">Send or ask</div><em>from your Spend</em></button>`}
+    ${gifts.length ? `<button class="bucket giftb" data-act="tab" data-t="give"><span class="b-ic">🎁</span><small>${esc(gifts[0].title)}</small><div class="num">${fmt(gifts.reduce((a, e) => a + E.envBalance(S, e.id), 0))}</div><em>a surprise you're holding</em></button>` : ''}
   </div>`;
-  return `${banners}
-  <section class="total"><small>All my money</small><div class="big">${fmt(sp + sv)}</div></section>
+  return `${note}
+  <section class="total"><small>All my money</small><div class="big">${fmt(sp + sv)}</div>${earned ? `<p class="quiet">includes ${fmt(earned)} interest</p>` : ''}</section>
   <div class="grid2">
    <button class="bucket spend" data-act="tab" data-t="spend"><span class="b-ic">💸</span><small>Spend</small><div class="num">${fmt(sp)}</div><em>for things I want now</em></button>
-   <button class="bucket save" data-act="tab" data-t="save"><span class="b-ic">🐷</span><small>Save</small><div class="num">${fmt(sv)}</div><em>growing super fast ⭐</em></button>
+   <button class="bucket save" data-act="tab" data-t="save"><span class="b-ic">🐷</span><small>Save</small><div class="num">${fmt(sv)}</div><em>for later</em></button>
   </div>
   ${extra}
-  <section class="card interest"><div class="card-h"><b>🌱 Interest earned</b><span class="chip">free money!</span></div><div class="big sm">${fmt(E.interestEarned(S, k.id))}</div>
-   <p class="muted">${lp ? `Last payday ${fmtDayShort(lp.day)}: <b class="pos">+${fmt(lp.cents)}</b> · ` : ''}Next payday <b>${fmtDayShort(E.nextInterestDay(S))}</b> (about <b class="pos">+${fmt(estNext(k.id))}</b>)</p>${teaserBlock(k.id)}</section>
-  <section class="card"><div class="card-h"><b>💵 My weekly allowance</b><span class="chip">${fmt(S.settings.allowanceCents)}</span></div>
-   <p class="muted">Every ${E.DOWS[S.settings.allowanceDow]}. Next one: <b>${fmtDay(nd)}</b> (${dayWord(nd - S.today)})</p>
-   <p class="split-say">You choose how it splits!<small> Tap + for more Save, − for more Spend</small></p>
+  <section class="card"><div class="card-h"><b>💵 My weekly allowance</b></div>
+   <p class="muted">${fmt(S.settings.allowanceCents)} every ${E.DOWS[S.settings.allowanceDow]}. Next one: <b>${fmtDay(nd)}</b> (${dayWord(nd - S.today)})</p>
+   <p class="split-say">How it splits<small> Tap + for more Save, − for more Spend</small></p>
    <div class="split"><button class="round" data-act="split" data-d="-10" aria-label="Less to Save">−</button><div class="split-bar"><i style="width:${k.savePct}%"></i></div><button class="round" data-act="split" data-d="10" aria-label="More to Save">+</button></div>
    <div class="split-nums"><span class="sp">💸 Spend <b>${fmt(split.spend)}</b></span><span class="sv">🐷 Save <b>${fmt(split.save)}</b></span></div></section>
   <button class="card grow-jump" data-act="tab" data-t="grow"><div class="card-h"><b>🔮 What will my money grow to?</b></div><p class="muted">See charts and a peek at 3, 6, and 12 months from now.</p></button>
@@ -244,10 +249,8 @@ function kidHome(k) {
 function kidSpend(k) {
   const sp = bal(k.id, 'spend'), reqs = S.requests.filter(r => r.kid === k.id).sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0) || b.id - a.id).slice(0, 6);
   const rr = reqs.map(r => `<li class="req ${r.status}"><span class="tx-ic">${r.status === 'pending' ? '⏳' : r.status === 'approved' ? '✅' : '💛'}</span><div class="tx-m"><b>${esc(r.what)}</b><small>${r.status === 'pending' ? 'Waiting for a grown-up' : r.status === 'approved' ? 'Approved by ' + esc(r.decidedBy) : 'Not this time' + (r.note ? ' — ' + esc(r.note) : '')} · ${fmtDayShort(r.day)}</small></div><span class="amt">${fmt(r.cents)}</span></li>`).join('');
-  const sis = sister(k.id);
-  return `<section class="hero spend"><small>💸 Spend</small><div class="big">${fmt(sp)}</div><p>Earns <b>${fmtPct(S.settings.spendAprBps)} a year</b>, paid on the 1st (about <b>${fmt(E.spendInterestFor(S, sp))}</b> if nothing changes)</p></section>
+  return `<section class="hero spend"><small>💸 Spend</small><div class="big">${fmt(sp)}</div></section>
   <div class="actions"><button class="btn primary" data-act="askSpend">🛍️ Can I spend…?</button><button class="btn" data-act="toSave">🐷 Move to Save</button></div>
-  <div class="actions"><button class="btn" data-act="sibSend">💌 Send to ${esc(sis.name)}</button><button class="btn" data-act="sibAsk">💌 Ask ${esc(sis.name)} to pay me</button></div>
   <section class="card"><div class="card-h"><b>My requests</b></div><ul class="txs">${rr || '<li class="empty">No requests yet — ask for something!</li>'}</ul></section>
   <section class="card"><div class="card-h"><b>Spend history</b></div>${txList(kidTxs(k.id, 'spend'), 'spend-' + k.id)}</section>`;
 }
@@ -257,8 +260,8 @@ function kidSave(k) {
   const mv = moves.map(m => { const ready = E.moveReady(S, m), left = E.moveDaysLeft(S, m), total = S.settings.coolingDays, pct = Math.floor((total - left) * 100 / total);
     return ready ? `<li class="move ready"><div class="m-top"><b>🎉 Ready! Move ${fmt(m.cents)} to Spend?</b><small>You asked on ${fmtDayShort(m.startDay)}. It kept earning interest while it waited.</small></div><div class="actions"><button class="btn primary" data-act="confirmMove" data-m="${m.id}">Yes, move it</button><button class="btn" data-act="cancelMove" data-m="${m.id}">Keep it saved</button></div></li>`
       : `<li class="move"><div class="m-top"><b>⏳ ${fmt(m.cents)} on its way to Spend</b><span class="count"><b>${left}</b> ${left === 1 ? 'day' : 'days'} to go</span></div><div class="bar"><i style="width:${pct}%"></i></div><small>Ready on ${fmtDay(m.readyDay)}. It stays in Save and keeps earning until then.</small><button class="link" data-act="cancelMove" data-m="${m.id}">Never mind, cancel</button></li>`; }).join('');
-  return `<section class="hero save"><small>🐷 Save</small><div class="big">${fmt(sv)}</div><p>Interest so far: <b>${fmt(E.interestEarned(S, k.id, 'save'))}</b> · Rate now <b>${fmtPct(E.saveRateBps(S, k.id))} a month</b></p></section>
-  <section class="card">${teaserBlock(k.id, true)}</section>
+  const earned = E.interestEarned(S, k.id, 'save');
+  return `<section class="hero save"><small>🐷 Save</small><div class="big">${fmt(sv)}</div>${earned ? `<p class="quiet">Interest so far ${fmt(earned)}</p>` : ''}</section>
   <section class="card"><div class="card-h"><b>🎯 My goals</b><button class="pill" data-act="newGoal">+ New goal</button></div><ul class="goals">${goals || '<li class="empty">Pick something to save for!</li>'}</ul></section>
   ${moves ? `<section class="card"><div class="card-h"><b>Moving money out</b></div><ul class="moves">${mv}</ul></section>` : ''}
   <div class="actions"><button class="btn primary" data-act="askMove" ${E.movableSave(S, k.id) <= 0 ? 'disabled' : ''}>⏳ Ask to move to Spend</button></div>
@@ -268,21 +271,12 @@ function kidSave(k) {
 
 
 function kidGive(k) {
-  const sis = sister(k.id);
   const give = E.giveSplit(S, k.id);
   const gifts = E.visibleEnvelopes(S, k.id).filter(e => e.kind === 'gift');
   const used = E.matchUsedInMonth(S, k.id, S.today);
   const cap = S.settings.matchCapCents || 0;
   const ratio = matchLabel();
-  const sibToMe = S.sibReqs.filter(r => r.to === k.id).sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0) || b.id - a.id).slice(0, 6);
-  const sibFromMe = S.sibReqs.filter(r => r.from === k.id).sort((a, b) => b.id - a.id).slice(0, 4);
   const dons = (S.donations || []).filter(d => d.kid === k.id).sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0) || b.id - a.id);
-  const sibLi = r => {
-    const mine = r.to === k.id;
-    if (mine && r.status === 'pending') return `<li class="move ready"><div class="m-top"><b>${esc(S.kids[r.from].name)} says you owe ${fmt(r.cents)}</b><small>${esc(r.what)} · ${fmtDayShort(r.day)}</small></div><div class="actions"><button class="btn primary" data-act="decideSib" data-r="${r.id}" data-ok="1">Pay ${fmt(r.cents)}</button><button class="btn" data-act="decideSib" data-r="${r.id}" data-ok="0">Not now</button></div></li>`;
-    const st = r.status === 'pending' ? 'Waiting for ' + S.kids[r.to].name : r.status === 'accepted' ? 'Paid' : 'Declined';
-    return `<li class="tx"><span class="tx-ic">💌</span><div class="tx-m"><b>${mine ? S.kids[r.from].name + ' asked you' : 'You asked ' + S.kids[r.to].name} for ${fmt(r.cents)}</b><small>${esc(r.what)} · ${st} · ${fmtDayShort(r.day)}</small></div><span class="amt">${fmt(r.cents)}</span></li>`;
-  };
   const giftCards = gifts.map(e => {
     const left = E.envBalance(S, e.id);
     return `<li class="env-card"><div class="m-top"><b>🎁 ${esc(e.title)}</b><span class="amt">${fmt(left)}</span></div><small>${esc(e.occasion)} · a surprise — don't tell ${esc(S.kids[e.forKid].name)}!</small>
@@ -301,10 +295,6 @@ function kidGive(k) {
   <p class="est">${matchSay}</p>
   <div class="actions"><button class="btn" data-act="toGive" data-from="spend" ${bal(k.id, 'spend') <= 0 ? 'disabled' : ''}>Move from Spend</button><button class="btn" data-act="toGive" data-from="save" ${E.movableSave(S, k.id) <= 0 ? 'disabled' : ''}>Move from Save</button></div>
   <p class="fine">Money you move here stops earning interest. Save money can move here right away, with a confirm, because it's for giving — not for buying.</p>
-  <section class="card"><div class="card-h"><b>💌 With ${esc(sis.name)}</b></div>
-    <div class="actions"><button class="btn" data-act="sibSend">Send money</button><button class="btn" data-act="sibAsk">Ask ${esc(sis.name)} to pay me</button></div>
-    <ul class="moves" style="margin-top:10px">${[...sibToMe, ...sibFromMe.filter(r => r.status === 'pending' || sibToMe.every(x => x.id !== r.id))].map(sibLi).join('') || '<li class="empty">Send a little, or ask for a pay-back</li>'}</ul>
-  </section>
   ${gifts.length ? `<section class="card"><div class="card-h"><b>🎁 Gift envelopes I'm holding</b></div><ul class="envs">${giftCards}</ul></section>` : ''}
   <section class="card"><div class="card-h"><b>Pick a place to give</b></div>
     <p class="muted">These are <b>example</b> charities for this prototype — not real ones yet.</p>
@@ -330,9 +320,9 @@ function projInner(k) {
   }).join('');
   const year = p.horizons[12];
   const cap = contribute
-    ? `If you keep putting <b>${fmt(wSave)} in Save</b> and <b>${fmt(S.settings.allowanceCents - wSave)} in Spend</b> every week, your ${fmt(p.start.total)} could grow to <b>${fmt(year.total)}</b> in a year. About <b>${fmt(year.interest)}</b> of that is interest your money earned by itself.`
-    : `If you don't add any more money, interest alone could grow your ${fmt(p.start.total)} to <b>${fmt(year.total)}</b> in a year — that's <b>${fmt(year.interest)}</b> your money earned by itself.`;
-  return `${projLine(p.series, [p.horizons[3], p.horizons[6], p.horizons[12]])}<div class="horiz">${cells}</div><p class="est">⚠️ This is only an estimate. It uses today's rules and assumes you don't spend from the bank. Real life can be different!</p><p class="muted">${cap}</p>`;
+    ? `If you keep putting <b>${fmt(wSave)} in Save</b> and <b>${fmt(S.settings.allowanceCents - wSave)} in Spend</b> every week, your ${fmt(p.start.total)} could grow to <b>${fmt(year.total)}</b> in a year, including about <b>${fmt(year.interest)}</b> interest.`
+    : `If you don't add any more money, interest could grow your ${fmt(p.start.total)} to <b>${fmt(year.total)}</b> in a year (about <b>${fmt(year.interest)}</b> interest).`;
+  return `${projLine(p.series, [p.horizons[3], p.horizons[6], p.horizons[12]])}<div class="horiz">${cells}</div><p class="est">This is only an estimate. It uses today's rules and assumes you don't spend from the bank.</p><p class="muted">${cap}</p>`;
 }
 function kidGrow(k) {
   const contribute = ui.projMode === 'save';
@@ -358,7 +348,7 @@ function kidGrow(k) {
   <section class="card"><div class="card-h"><b>🥧 Where my money came from</b></div>
     ${donutChart(src)}</section>
   <section class="card"><div class="card-h"><b>🌱 Interest each month</b></div>
-    <p class="muted">Your money earned <b class="pos">${fmt(yearInt)}</b> by itself!</p>
+    ${yearInt ? `<p class="quiet">Interest this year ${fmt(yearInt)}</p>` : ''}
     ${interestBars(months)}</section>`;
 }
 function kidStmts(k) {
@@ -381,7 +371,7 @@ function viewStatement(k, key) {
   <div class="stmt-scroll"><table class="stmt"><thead><tr><th></th><th>💸 Spend</th><th>🐷 Save</th><th>💛 Give</th><th>🎁 Gifts</th><th>Total</th></tr></thead><tbody>
    ${row('Opening balance', 'opening')}${row('Deposits', 'deposits')}${row('Spending', 'spending')}${row('🌱 Interest earned', 'interest', 'hl')}${row('Moved Spend ↔ Save', 'moved')}${row('Moved to Give', 'toGive')}${row('Sister payments', 'sibling')}${row('Gift envelopes in', 'giftIn')}${row('Gifts spent', 'giftOut')}${row('💛 Donations', 'donated')}${row('Closing balance', 'closing', 'tot')}</tbody></table></div>
   <p class="stmt-all">All together: opened at ${fmt(st.total.opening)}, ended at <b>${fmt(st.total.closing)}</b></p>
-  <div class="interest-callout">🌱 You earned <b>${fmt(st.total.interest)}</b> in interest this month!</div>
+  ${st.total.interest ? `<p class="quiet">Interest this month: ${fmt(st.total.interest)}</p>` : ''}
   ${giveCall}
   <h3>What happened</h3><ul class="txs">${st.txs.slice().reverse().map(t => txRow(t, null).replace('</small>', ' · ' + bucketWord(t) + '</small>')).join('') || '<li class="empty">Nothing this month</li>'}</ul>
   <p class="fine">Pretend money kept in the family ledger. Gift envelopes you hold for a surprise stay off your sister's statement. Allowances and interest are posted automatically.</p></article></div>`;
@@ -419,12 +409,10 @@ function pRequests() {
   const giftCard = r => { const k = S.kids[r.kid], who = S.kids[r.forKid]; const env = (S.envelopes || []).find(e => e.id === r.envId); return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants to use ${fmt(r.cents)} from “${esc(env ? env.title : 'Gift')}” on “${esc(r.what)}”</b><small>Gift for ${who.name} · envelope has ${fmt(E.envBalance(S, r.envId))} · ${fmtDay(r.day)}</small></div><div class="actions tight"><button class="btn primary small" data-act="decide" data-r="${r.id}" data-ok="1">Approve</button><button class="btn small" data-act="decide" data-r="${r.id}" data-ok="0">Not now</button></div></li>`; };
   const donCard = d => { const k = S.kids[d.kid]; return `<li class="preq" style="--c:${k.color}">${avatar(k)}<div class="tx-m"><b>${k.name} wants to give to ${d.charityEmoji} ${esc(d.charityName)}</b><small>${esc(E.donationCaption(d, ui.parent.name))} · mark Donated after you give the money for real</small></div><div class="actions tight"><button class="btn primary small" data-act="decideDon" data-d="${d.id}" data-ok="1">Mark donated</button><button class="btn small" data-act="decideDon" data-d="${d.id}" data-ok="0">Cancel</button></div></li>`; };
   const moves = S.moves.filter(m => m.status === 'waiting').map(m => { const k = S.kids[m.kid]; return `<li class="tx"><span class="tx-ic">⏳</span><div class="tx-m"><b>${k.name}: ${fmt(m.cents)} Save → Spend</b><small>${E.moveReady(S, m) ? 'Ready — waiting for ' + k.name + ' to confirm' : plural(E.moveDaysLeft(S, m), 'day') + ' left in the wait'} · no parent approval needed</small></div></li>`; }).join('');
-  const sibs = (S.sibReqs || []).filter(r => r.status === 'pending').map(r => `<li class="tx"><span class="tx-ic">💌</span><div class="tx-m"><b>${S.kids[r.from].name} asked ${S.kids[r.to].name} for ${fmt(r.cents)}</b><small>${esc(r.what)} · waiting on ${S.kids[r.to].name} · no parent approval needed</small></div></li>`).join('');
   return `<h2 class="h2">Spend requests</h2><ul class="txs preqs">${spendPend.map(card).join('') || '<li class="empty">All caught up 🎉</li>'}</ul>
   <h2 class="h2">Gift-envelope spends</h2><p class="muted">These come out of a locked surprise envelope, not Spend.</p><ul class="txs preqs">${giftPend.map(giftCard).join('') || '<li class="empty">None waiting</li>'}</ul>
   <h2 class="h2">Donations to mark</h2><p class="muted">Match money comes from you, not the kid's balance. After you give for real, tap Mark donated.</p><ul class="txs preqs">${donPend.map(donCard).join('') || '<li class="empty">None waiting</li>'}</ul>
   <h2 class="h2">Kids' Save withdrawals</h2><p class="muted">Kids confirm these themselves after ${S.settings.coolingDays} days.</p><ul class="txs">${moves || '<li class="empty">None waiting</li>'}</ul>
-  <h2 class="h2">Sister payments</h2><p class="muted">Kids accept or decline these themselves.</p><ul class="txs">${sibs || '<li class="empty">None waiting</li>'}</ul>
   <h2 class="h2">Recently answered</h2><ul class="txs">${done.map(r => `<li class="tx"><span class="tx-ic">${r.status === 'approved' ? '✅' : '💛'}</span><div class="tx-m"><b>${S.kids[r.kid].name}: ${esc(r.what)}</b><small>${r.status === 'approved' ? 'Approved' : 'Declined'} by ${esc(r.decidedBy)} · ${fmtDayShort(r.decidedDay)}</small></div><span class="amt">${fmt(r.cents)}</span></li>`).join('') || '<li class="empty">Nothing yet</li>'}</ul>`;
 }
 function pMoney() {
@@ -517,10 +505,25 @@ function deviceMenu() {
   <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
   <button class="btn danger wide" data-act="forgetAsk">Forget this device</button>`);
 }
-function demoMenu() {
-  if (isReal()) return deviceMenu();
-  sheet(`<div class="sheet-h"><b>🧪 Demo controls</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
-  <p class="demo-note">Only for trying out the prototype. These buttons speed up time — they wouldn't exist in the real app.</p>
+function settingsMenu() {
+  const p = themePref();
+  const opt = (id, ic, label, sub) => `<button class="${p === id ? 'on' : ''}" data-act="setTheme" data-t="${id}">${ic} <b>${label}</b><div class="muted" style="margin:0">${sub}</div></button>`;
+  const theme = `<p class="l">Color theme</p><div class="theme-opts">${opt('light', '☀️', 'Light', 'Always use the sunny look')}${opt('dark', '🌙', 'Dark', 'Always use the nighttime look')}${opt('auto', '📱', 'Auto', 'Match this iPad or phone')}</div>`;
+  if (isReal()) {
+    const host = (() => { try { return new URL(dev.apiUrl).host; } catch (e) { return '?'; } })();
+    const tail = String(dev.familyCode || '').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
+    const st = ({ ok: 'Synced', syncing: 'Syncing…', offline: 'Can’t reach the bank — will retry' })[syncState] || syncState;
+    sheet(`<div class="sheet-h"><b>⚙️ Settings</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+      ${theme}
+      <p class="muted">This device is connected to our family bank <span class="muted">(${esc(host)}, family code ending in <code>${esc(tail)}</code>)</span>.</p>
+      <p class="today">Status: <b>${esc(st)}</b></p>
+      <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
+      <button class="btn danger wide" data-act="forgetAsk">Forget this device</button>`);
+    return;
+  }
+  sheet(`<div class="sheet-h"><b>⚙️ Settings</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+      ${theme}
+  <p class="demo-note">Demo only — these buttons speed up time so you can try allowance and interest.</p>
   <p class="today">Pretend today: <b>${fmtDayLong(S.today)}</b></p>
   <div class="actions"><button class="btn primary" data-act="ff" data-n="week">⏩ Fast-forward 1 week</button><button class="btn primary" data-act="ff" data-n="month">⏭️ Fast-forward 1 month</button></div>
   <p class="fine">1 week pays an allowance. 1 month crosses the 1st, so interest posts and a statement appears. Try 2 weeks (tap twice) to finish a cooling-off wait.</p>
@@ -532,10 +535,12 @@ function demoMenu() {
 // ---------- talking to the bank (real mode) ----------
 let syncState = 'ok';
 function setSync(st) {
-  syncState = st; const el = document.getElementById('sync'); if (!el) return;
-  el.hidden = !isReal(); el.className = 'sync ' + st;
-  el.textContent = { ok: '✓ Synced', syncing: '⟳ Syncing…', offline: '⚠️ Offline' }[st];
-  const fab = document.getElementById('demo-fab'); if (fab) { fab.textContent = isReal() ? '📱 Device' : '🧪 Demo'; fab.setAttribute('aria-label', isReal() ? 'This device' : 'Demo controls'); }
+  syncState = st;
+  const fail = isReal() && st === 'offline';
+  const gear = document.getElementById('gear');
+  if (gear) { gear.classList.toggle('warn', fail); gear.setAttribute('aria-label', fail ? 'Settings — can’t sync' : 'Settings'); }
+  const err = document.getElementById('sync-err');
+  if (err) { err.hidden = !fail; err.textContent = fail ? 'Can’t sync' : ''; }
 }
 const newReqId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
 async function apiCall(url, familyCode, action, extra) {
@@ -560,6 +565,7 @@ const DEMO = {
   decideRequest: a => E.decideRequest(S, a.id, a.approve, ui.parent.name, a.note), decideDonate: a => E.decideDonate(S, a.id, a.donate, ui.parent.name),
   addGiftEnvelope: a => E.addGiftEnvelope(S, { ...a, by: ui.parent.name }), addToGive: a => E.addToGive(S, { ...a, by: ui.parent.name }),
   updateSettings: a => E.updateSettings(S, a.patch), upsertCharity: a => E.upsertCharity(S, a), removeCharity: a => E.removeCharity(S, a.id),
+  setKidEmoji: a => E.setKidEmoji(S, ui.kid, a.emoji),
 };
 async function act(name, args) {
   if (!isReal()) { const f = DEMO[name]; if (!f) throw new Error('That only works in the real bank.'); return f(args); }
@@ -744,7 +750,8 @@ const A = {
   pAction(el) { const f = el.closest('form'), fd = new FormData(f); ui.pMoney = { kid: fd.get('kid'), action: fd.get('action') }; },
   quickMoney(el) { ui.pMoney = { kid: el.dataset.k, action: el.dataset.a }; ui.ptab = 'money'; scrollTo(0, 0); },
   fill(el) { const i = el.closest('form').querySelector('input[name=amt]'); i.value = el.dataset.v; i.focus(); return true; },
-  demoMenu() { demoMenu(); return true; },
+  demoMenu() { settingsMenu(); return true; },
+  settingsMenu() { settingsMenu(); return true; },
   useDemo() { closeSheet(); const real = isReal() ? { apiUrl: dev.apiUrl, familyCode: dev.familyCode } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', real }; setJSON(DEVICE_KEY, dev); sess = null; S = load(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
   useReal() { closeSheet(); if (!dev || !dev.real) return A.setupDevice(); dev = { mode: 'real', ...dev.real }; setJSON(DEVICE_KEY, dev); profiles = getJSON(PROFILES_KEY); S = profileState(profiles); ui.kid = null; ui.parent = null; ui.screen = 'home'; refreshProfiles(); },
   setupDevice() { closeSheet(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; },
@@ -764,15 +771,32 @@ const A = {
   ff(el) { const ev = el.dataset.n === 'week' ? E.advanceDays(S, 7) : E.advanceMonth(S); persist(); render(); sheet(`<div class="sheet-h"><b>⏩ Now it's ${fmtDayLong(S.today)}</b><button class="x" data-act="closeSheet">×</button></div><p class="demo-note">While time zoomed ahead:</p><ul class="summary">${summarize(ev)}</ul><button class="btn primary wide" data-act="closeSheet">Cool, show me</button>`); return true; },
   resetAsk() { sheet(`<div class="sheet-h"><b>Reset the demo?</b><button class="x" data-act="closeSheet">×</button></div><p>This wipes everything you tried and puts back the starting demo history.</p><div class="actions"><button class="btn danger" data-act="reset">Yes, reset</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
   reset() { S = freshState(); persist(); A.home(); closeSheet(); toast('Demo reset ↺'); },
-  themeMenu() {
-    const p = themePref();
-    const opt = (id, ic, label, sub) => `<button class="${p === id ? 'on' : ''}" data-act="setTheme" data-t="${id}">${ic} <b>${label}</b><div class="muted" style="margin:0">${sub}</div></button>`;
-    sheet(`<div class="sheet-h"><b>☀️ Color theme</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
-      <div class="theme-opts">${opt('light', '☀️', 'Light', 'Always use the sunny look')}
-      ${opt('dark', '🌙', 'Dark', 'Always use the nighttime look')}
-      ${opt('auto', '📱', 'Auto', 'Match this iPad or phone')}</div>`);
+  pickEmoji() {
+    const cur = S.kids[ui.kid] && S.kids[ui.kid].emoji;
+    const cells = KID_EMOJIS.map(e => `<button type="button" class="emo ${e === cur ? 'on' : ''}" data-act="setEmoji" data-e="${e}" aria-label="Choose ${e}"><span>${e}</span></button>`).join('');
+    sheet(`<div class="sheet-h"><b>Pick your picture</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+      <p class="muted">Choose a picture for your bank. You can change it anytime.</p>
+      <div class="emoji-grid">${cells}</div>`);
     return true;
   },
+  async setEmoji(el) {
+    const emoji = el.dataset.e;
+    if (!KID_EMOJIS.includes(emoji) || !ui.kid) return true;
+    rememberEmoji(ui.kid, emoji);
+    closeSheet();
+    if (!isReal()) { E.setKidEmoji(S, ui.kid, emoji); persist(); toast('Picture saved'); return; }
+    try {
+      await act('setKidEmoji', { emoji });
+      rememberEmoji(ui.kid, emoji);
+      toast('Picture saved');
+    } catch (err) {
+      // Until the bank script is updated, keep the picture on this device only.
+      if (err && (err.code === 'forbidden' || err.code === 'invalid')) toast('Picture saved on this device');
+      else throw err;
+    }
+  },
+  themeMenu() { settingsMenu(); return true; },
+
   setTheme(el) { try { localStorage.setItem(THEME_KEY, el.dataset.t); } catch (e) {} applyTheme(); closeSheet(); toast(el.dataset.t === 'auto' ? 'Theme follows this device' : 'Theme set to ' + el.dataset.t); return true; },
   projMode(el) { ui.projMode = el.dataset.m; },
   projSave(el) {
@@ -789,6 +813,7 @@ const A = {
 
 
 function render() {
+  applyEmojiOverrides();
   const app = $('#app'); const scr = ui.screen; let html;
   if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho();
   else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell({ home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[ui.tab](k)); }
@@ -822,5 +847,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=3').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=4').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); } };

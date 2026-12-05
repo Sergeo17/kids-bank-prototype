@@ -179,3 +179,12 @@ console.log('chart/projection tests passed');
   assert(a.donations.some(d => d.status === 'donated' && d.kid === 'amelia' && d.matchCents === 1000));
   console.log('sibling/gift/give/match tests passed');
 }
+
+{
+  const s = E.newState(E.fromYMD(2026, 12, 4));
+  E.setKidEmoji(s, 'cora', '🐼');
+  if (s.kids.cora.emoji !== '🐼') throw new Error('emoji not saved');
+  let bad = false; try { E.setKidEmoji(s, 'cora', 'not-an-emoji'); } catch (e) { bad = true; }
+  if (!bad) throw new Error('expected invalid emoji to fail');
+  console.log('emoji picker tests passed');
+}

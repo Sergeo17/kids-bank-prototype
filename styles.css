@@ -17,7 +17,7 @@ code{background:var(--input-bg);border:2px dashed var(--pink);border-radius:8px;
 .fine{color:var(--muted);font-size:.8rem;text-align:center;margin:.8rem 0}
 .pos{color:var(--good)}.neg{color:var(--bad)}
 .h2{font-size:1.15rem;margin:1.2rem 4px .5rem}
-#app{max-width:760px;margin:0 auto;padding:calc(30px + env(safe-area-inset-top)) 0 0}
+#app{max-width:760px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) 0 0}
 /* ---- home ---- */
 .home{padding:28px 18px 120px;text-align:center}
 .brand .logo{width:92px;height:92px;margin:0 auto 6px;border-radius:30px;background:linear-gradient(145deg,#ffc2d0,#ff8fa3);display:grid;place-items:center;font-size:56px;box-shadow:var(--sh)}
@@ -160,7 +160,7 @@ code{background:var(--input-bg);border:2px dashed var(--pink);border-radius:8px;
 .stmt-paper h3{margin:14px 0 4px}
 @media(min-width:700px){.stmt{font-size:.86rem}.stmt th,.stmt td{padding:8px 6px}.stmt th:first-child{max-width:none;font-size:.86rem}.stmt thead th{font-size:.78rem}.big{font-size:4.2rem}.content{gap:18px}.shell{padding-left:22px;padding-right:22px}.home{padding-top:48px}.kid-picks{gap:24px}.avatar.xl{--s:128px}.bucket{min-height:180px}.bucket .num{font-size:3rem}}
 @media(max-width:360px){.keypad{grid-template-columns:repeat(3,72px)}.key{height:64px}.big{font-size:3rem}.bucket .num{font-size:2rem}}
-@media print{body{background:#fff;background-image:none}.tabs,.demo-fab,.theme-fab,.no-print,.top,#toast,#sheet-root{display:none!important}.shell{padding:0}.stmt-paper{box-shadow:none;padding:0;background:#fff}#app{max-width:none}}
+@media print{body{background:#fff;background-image:none}.tabs,.gear,.sync-err,.demo-fab,.theme-fab,.no-print,.top,#toast,#sheet-root{display:none!important}.shell{padding:0}.stmt-paper{box-shadow:none;padding:0;background:#fff}#app{max-width:none}}
 
 html[data-theme=dark]{
 --bg:#1a1418;--bg-spot-1:#3a2030;--bg-spot-2:#3a2a18;--ink:#f6ebe4;--muted:#c9b0a8;--card:#2a2226;--pink:#ff8fa3;--pink-d:#ff9aab;--spend:#ffb06a;--spend-l:#ffe6cc;--save:#4ad4c6;--save-l:#d2f5f1;--purple:#b4a8ff;--good:#4ade9b;--bad:#ff7388;--line:#45383c;--sh:0 6px 0 rgba(0,0,0,.28),0 12px 28px rgba(0,0,0,.4);
@@ -202,7 +202,7 @@ html[data-theme=dark]{
 @media print{
   html,body{background:#fff!important;color:#3b2a2a!important;background-image:none!important;color-scheme:light}
   html{--bg:#fff;--ink:#3b2a2a;--muted:#8a6f6a;--card:#fff;--line:#f0dfd0;--good:#1ea672;--bad:#d9455f;--pink-d:#e8607a;--teaser-bg:#fff8dc;--good-bg:#f0fff4;--tx-ic-bg:#fff1e0;--sh:none}
-  .tabs,.demo-fab,.theme-fab,.no-print,.top,#toast,#sheet-root{display:none!important}
+  .tabs,.gear,.sync-err,.demo-fab,.theme-fab,.no-print,.top,#toast,#sheet-root{display:none!important}
   .shell{padding:0}.stmt-paper{box-shadow:none;padding:0;background:#fff;color:#3b2a2a}#app{max-width:none;padding:0}
 }
 /* give / gift / charity */
@@ -236,3 +236,19 @@ html[data-resolved=dark] .sync.offline{background:#5a3f10;color:#ffd890}
 .welcome .card h3{margin:0 0 4px}
 .welcome .form input{font-size:1rem}
 @media print{.sync{display:none!important}}
+
+/* ---------- quieter chrome (v4) ---------- */
+.gear{position:fixed;right:10px;top:calc(8px + env(safe-area-inset-top));z-index:15;width:40px;height:40px;border-radius:50%;background:transparent;font-size:1.2rem;line-height:1;opacity:.7;color:inherit}
+.gear:active{opacity:1}
+.gear.warn::after{content:"";position:absolute;top:6px;right:6px;width:8px;height:8px;background:#e07a00;border-radius:50%;box-shadow:0 0 0 2px var(--card, #fff)}
+.sync-err{position:fixed;right:52px;top:calc(14px + env(safe-area-inset-top));z-index:15;font-size:.72rem;font-weight:800;color:#6b4300;background:#ffe1a8;border-radius:99px;padding:4px 8px;pointer-events:none}
+html[data-resolved=dark] .sync-err{background:#5a3f10;color:#ffd890}
+.sync-err[hidden]{display:none}
+.avatar-btn{background:none;padding:0;border-radius:50%;line-height:0}
+.avatar-btn:active{transform:scale(.96)}
+.quiet,.quiet-note{color:var(--muted);font-size:.85rem;font-weight:600;margin:6px 0 0;text-align:center}
+.quiet-note .link{display:inline;padding:0;font:inherit;font-weight:800}
+.emoji-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:10px 0 8px}
+.emoji-grid .emo{aspect-ratio:1;font-size:1.7rem;border-radius:16px;background:var(--mini-bg);display:grid;place-items:center;padding:0}
+.emoji-grid .emo.on{outline:3px solid var(--pink);background:var(--card)}
+@media print{.gear,.sync-err{display:none!important}}
