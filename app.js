@@ -1,4 +1,4 @@
-import * as E from './engine.js?v=8';
+import * as E from './engine.js?v=9';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
 const KEY = 'piggy-bank-demo-v1';
@@ -80,12 +80,122 @@ try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () =
 function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (bad ? ' bad' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => t.className = 'toast', 2800); }
 
 // ---------- small components ----------
-const pinMax = () => (isReal() && ui.screen === 'parentCode' ? 12 : 4);
+const PASS_LEN_KEY = 'piggy-bank-pass-len-v1';
+const passLenIgnore = new Set();
+function parentPassLen(id) {
+  const map = getJSON(PASS_LEN_KEY) || {};
+  const n = id != null ? +map[id] : 0;
+  return (n >= 6 && n <= 12) ? n : null;
+}
+function rememberParentPassLen(id, len) {
+  if (!id || len < 6 || len > 12) return;
+  const map = getJSON(PASS_LEN_KEY) || {};
+  map[id] = len;
+  setJSON(PASS_LEN_KEY, map);
+}
+function pinExpected() {
+  if (ui.screen === 'pin') return 4;
+  if (ui.screen === 'parentCode') {
+    if (!isReal()) return String(S.parentCode || '').length || 4;
+    const id = ui.parentPick && ui.parentPick.id;
+    if (id && passLenIgnore.has(id)) return null;
+    return parentPassLen(id);
+  }
+  return 4;
+}
+const pinMax = () => pinExpected() || 12;
+const pinDotCount = () => pinExpected() || Math.max(6, ui.pin.length || 6);
+let pinSubmitting = false;
+function paintPin() {
+  const dots = document.querySelector('.dots');
+  const err = document.querySelector('.pin-err');
+  const inp = document.getElementById('pin-type');
+  const nd = pinDotCount();
+  if (dots) {
+    if (dots.children.length !== nd) {
+      dots.innerHTML = Array.from({ length: nd }, (_, i) => `<i class="dot ${i < ui.pin.length ? 'on' : ''}"></i>`).join('');
+    } else {
+      [...dots.children].forEach((d, i) => d.classList.toggle('on', i < ui.pin.length));
+    }
+    dots.classList.toggle('shake', !!ui.pinErr);
+    dots.classList.toggle('busy', !!(ui.busy || pinSubmitting));
+  }
+  if (err) err.textContent = ui.pinErr || ' ';
+  if (inp && inp.value !== ui.pin) inp.value = ui.pin;
+  const ok = document.querySelector('.key-ok');
+  if (ok) ok.classList.toggle('quiet', !!pinExpected());
+}
+function focusPinInput() {
+  if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
+  const inp = document.getElementById('pin-type');
+  if (!inp || ui.busy) return;
+  inp.value = ui.pin;
+  try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) {} }
+}
+function submitPin() {
+  if (ui.busy || pinSubmitting) return true;
+  pinSubmitting = true;
+  if (isReal()) {
+    const p = realLogin();
+    return Promise.resolve(p).finally(() => { pinSubmitting = false; });
+  }
+  render();
+  setTimeout(() => {
+    const code = ui.screen === 'pin' ? (S.kids[ui.kid] && S.kids[ui.kid].pin) : S.parentCode;
+    if (ui.pin === code) {
+      if (ui.screen === 'pin') { ui.screen = 'kid'; ui.tab = 'home'; ui.stmt = null; }
+      else ui.screen = 'parentWho';
+      ui.pin = ''; ui.pinErr = '';
+    } else {
+      ui.pinErr = 'Oops, try again';
+      ui.pin = '';
+    }
+    pinSubmitting = false;
+    render();
+  }, 180);
+  return true;
+}
+function pinEntry(v) {
+  if (ui.busy || pinSubmitting) return true;
+  if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return true;
+  const max = pinMax(), expected = pinExpected();
+  if (v === 'ok') {
+    if (ui.screen === 'parentCode' && ui.pin.length < 6) { ui.pinErr = 'Use at least 6 numbers'; paintPin(); return true; }
+    if (ui.screen === 'pin' && ui.pin.length < 4) return true;
+    return submitPin();
+  }
+  if (v === 'back') { ui.pin = ui.pin.slice(0, -1); ui.pinErr = ''; paintPin(); return true; }
+  if (!/^[0-9]$/.test(v)) return true;
+  if (ui.pin.length >= max) return true;
+  ui.pinErr = '';
+  ui.pin += v;
+  paintPin();
+  if (expected && ui.pin.length === expected) return submitPin();
+  return true;
+}
+function onPinInput(e) {
+  if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
+  if (ui.busy || pinSubmitting) { e.target.value = ui.pin; return; }
+  const digits = String(e.target.value || '').replace(/\D/g, '').slice(0, pinMax());
+  ui.pin = digits;
+  ui.pinErr = '';
+  paintPin();
+  const expected = pinExpected();
+  if (expected && ui.pin.length === expected) submitPin();
+}
 function keypad() {
-  const long = pinMax() > 4, nd = long ? Math.max(6, ui.pin.length) : 4;
+  const expected = pinExpected(), max = pinMax(), nd = pinDotCount();
+  const showOk = ui.screen === 'parentCode' && !expected;
   const dots = Array.from({ length: nd }, (_, i) => `<i class="dot ${i < ui.pin.length ? 'on' : ''}"></i>`).join('');
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'x', '0', 'b'].map(k => k === 'x' ? (long ? '<button class="key key-ok" data-act="key" data-v="ok" aria-label="OK">OK</button>' : '<span></span>') : k === 'b' ? '<button class="key key-alt" data-act="key" data-v="back" aria-label="Delete">⌫</button>' : `<button class="key" data-act="key" data-v="${k}">${k}</button>`).join('');
-  return `<div class="dots ${ui.pinErr ? 'shake' : ''} ${ui.busy ? 'busy' : ''}">${dots}</div><p class="pin-err">${esc(ui.pinErr) || '&nbsp;'}</p><div class="keypad">${keys}</div>`;
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'x', '0', 'b'].map(k => k === 'x' ? (showOk ? '<button class="key key-ok" data-act="key" data-v="ok" aria-label="OK">OK</button>' : '<span></span>') : k === 'b' ? '<button class="key key-alt" data-act="key" data-v="back" aria-label="Delete">⌫</button>' : `<button class="key" data-act="key" data-v="${k}">${k}</button>`).join('');
+  const label = ui.screen === 'pin' ? 'PIN' : 'Passcode';
+  return `<div class="pin-entry">
+    <form class="pin-type-form" action="#" autocomplete="off">
+      <label class="sr-only" for="pin-type">${label}</label>
+      <input id="pin-type" class="pin-type" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="${max}" enterkeyhint="${showOk ? 'done' : 'go'}" autocapitalize="off" autocorrect="off" spellcheck="false" value="">
+    </form>
+    <div class="dots ${ui.pinErr ? 'shake' : ''} ${ui.busy ? 'busy' : ''}" aria-hidden="true">${dots}</div>
+  </div><p class="pin-err" role="status">${esc(ui.pinErr) || '&nbsp;'}</p><div class="keypad">${keys}</div>`;
 }
 function txRow(t, who) {
   return `<li class="tx"><span class="tx-ic">${t.emoji || '💰'}</span><div class="tx-m"><b>${esc(t.label)}</b><small>${fmtDay(t.day)}${who ? ' · ' + esc(who(t)) : ''}${t.note ? ' · ' + esc(t.note) : ''}</small></div><span class="amt ${t.cents < 0 ? 'neg' : 'pos'}">${fmtSigned(t.cents)}</span></li>`;
@@ -213,7 +323,7 @@ function viewPin() {
   return `<main class="pin"><button class="back" data-act="home">‹ Back</button>${avatar(k, 'xl')}<h2>Hi ${k.name}!</h2><p class="sub">Type your secret 4-number PIN</p>${keypad()}${isReal() ? '' : `<p class="fine">Demo PIN for ${k.name}: <code>${k.pin}</code></p>`}</main>`;
 }
 function viewParentCode() {
-  if (isReal()) { const p = ui.parentPick || {}; return `<main class="pin"><button class="back" data-act="home">‹ Back</button><div class="avatar xl" style="--c:#8f7cff">${p.emoji || '🔒'}</div><h2>Hi ${esc(p.name)}</h2><p class="sub">Type your passcode (6 or more numbers), then OK</p>${keypad()}</main>`; }
+  if (isReal()) { const p = ui.parentPick || {}; const n = pinExpected(); const sub = n ? `Type your ${n}-number passcode` : 'Type your passcode (6 or more numbers), then OK'; return `<main class="pin"><button class="back" data-act="home">‹ Back</button><div class="avatar xl" style="--c:#8f7cff">${p.emoji || '🔒'}</div><h2>Hi ${esc(p.name)}</h2><p class="sub">${sub}</p>${keypad()}</main>`; }
   return `<main class="pin"><button class="back" data-act="home">‹ Back</button><div class="avatar xl" style="--c:#8f7cff">🔒</div><h2>Grown-ups only</h2><p class="sub">Enter the parent passcode</p>${keypad()}<p class="fine">Demo passcode: <code>${S.parentCode}</code></p></main>`;
 }
 function viewParentWho() {
@@ -669,15 +779,20 @@ function handleErr(err) {
 }
 async function realLogin() {
   const isKid = ui.screen === 'pin', pin = ui.pin;
+  const parentId = !isKid && ui.parentPick && ui.parentPick.id;
   ui.busy = true; setSync('syncing'); render();
   try {
-    const res = await api('login', isKid ? { who: 'kid', kid: ui.kid, pin } : { who: 'parent', parent: ui.parentPick.id, passcode: pin });
+    const res = await api('login', isKid ? { who: 'kid', kid: ui.kid, pin } : { who: 'parent', parent: parentId, passcode: pin });
     sess = { token: res.token, role: res.role, kid: res.kid, parent: res.parent, exp: Date.now() + (res.ttl - 60) * 1000 }; setJSON(SESSION_KEY, sess);
     S = res.state; ui.pin = ''; ui.pinErr = ''; setSync('ok');
     if (isKid) { ui.screen = 'kid'; ui.tab = 'home'; ui.stmt = null; }
-    else { ui.parent = S.parents.find(p => p.id === res.parent) || ui.parentPick; ui.screen = 'parent'; ui.ptab = 'overview'; }
+    else {
+      if (parentId) { passLenIgnore.delete(parentId); rememberParentPassLen(parentId, pin.length); }
+      ui.parent = S.parents.find(p => p.id === res.parent) || ui.parentPick; ui.screen = 'parent'; ui.ptab = 'overview';
+    }
   } catch (e) {
     ui.pin = ''; setSync(e.code === 'offline' ? 'offline' : 'ok');
+    if (!isKid && parentId && (e.code === 'pin' || e.code === 'locked')) passLenIgnore.add(parentId);
     if (e.code === 'family') { ui.busy = false; handleErr(e); render(); return true; }
     ui.pinErr = e.code === 'pin' || e.code === 'locked' || e.code === 'offline' ? e.message : (e.message || 'Oops, try again');
   } finally { ui.busy = false; }
@@ -776,15 +891,7 @@ const A = {
     if (isReal()) { ui.parentPick = p; ui.screen = 'parentCode'; ui.pin = ''; ui.pinErr = ''; return; }
     ui.parent = p; ui.screen = 'parent'; ui.ptab = 'overview';
   },
-  key(el) {
-    if (ui.busy) return true;
-    const v = el.dataset.v, max = pinMax();
-    if (v === 'ok') { if (ui.pin.length < 6) { ui.pinErr = 'Use at least 6 numbers'; return; } return realLogin(); }
-    if (ui.pin.length >= max && v !== 'back') return true; ui.pinErr = '';
-    if (v === 'back') ui.pin = ui.pin.slice(0, -1); else ui.pin += v;
-    if (max === 4 && ui.pin.length === 4 && isReal()) { render(); return realLogin(); }
-    if (max === 4 && ui.pin.length === 4) { render(); setTimeout(() => { const code = ui.screen === 'pin' ? S.kids[ui.kid].pin : S.parentCode; if (ui.pin === code) { if (ui.screen === 'pin') { ui.screen = 'kid'; ui.tab = 'home'; ui.stmt = null; } else ui.screen = 'parentWho'; ui.pin = ''; } else { ui.pinErr = 'Oops, try again'; ui.pin = ''; } render(); }, 180); return true; }
-  },
+  key(el) { return pinEntry(el.dataset.v); },
   tab(el) { ui.tab = el.dataset.t; ui.stmt = null; ui.charity = null; scrollTo(0, 0); },
   ptab(el) { ui.ptab = el.dataset.t; scrollTo(0, 0); },
   more(el) { ui.more[el.dataset.k] = true; },
@@ -893,7 +1000,7 @@ const A = {
 
   refreshNow() { closeSheet(); refresh(); return true; },
   forgetAsk() { sheet(`<div class="sheet-h"><b>Forget this device?</b><button class="x" data-act="closeSheet">×</button></div><p>This signs out and removes the family code from this device. The bank itself is not changed. You'll need the family code to set it up again.</p><div class="actions"><button class="btn danger" data-act="forget">Forget it</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
-  forget() { closeSheet(); if (sess) A.home(); dev = null; sess = null; profiles = null; [DEVICE_KEY, SESSION_KEY, PROFILES_KEY].forEach(k => setJSON(k, null)); S = load(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; setSync('ok'); toast('This device is forgotten'); },
+  forget() { closeSheet(); if (sess) A.home(); dev = null; sess = null; profiles = null; [DEVICE_KEY, SESSION_KEY, PROFILES_KEY, PASS_LEN_KEY].forEach(k => setJSON(k, null)); passLenIgnore.clear(); S = load(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; setSync('ok'); toast('This device is forgotten'); },
   async jobsDry() {
     const r = await act('runJobs', { dryRun: true });
     const list = (r.wouldPost || []).map(x => `<li>${esc(S.kids[x.kid] ? S.kids[x.kid].name : x.kid)}: ${x.type === 'interest' ? '🌱 interest' : '💵 allowance'} to ${x.bucket} ${fmt(x.cents)} <span class="muted">(${esc(x.date)})</span></li>`).join('');
@@ -1033,6 +1140,7 @@ function afterRender() {
   if (ui.screen === 'pair') { drawPairQr(); startPairClock(); } else stopPairClock();
   if (ui.screen === 'scan' && !ui.busy) startScan();
   else if (ui.screen !== 'scan') stopScan();
+  if (ui.screen === 'pin' || ui.screen === 'parentCode') focusPinInput();
 }
 async function startPair() {
   ui.busy = true; render();
@@ -1091,10 +1199,23 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
 document.addEventListener('input', e => {
+  if (e.target && e.target.id === 'pin-type') { onPinInput(e); return; }
   const el = e.target.closest('[data-act=projSave]'); if (!el) return;
   try { A.projSave(el); } catch (err) { toast(err.message, true); }
 });
+document.addEventListener('keydown', e => {
+  if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target && e.target.id === 'pin-type') {
+    if (e.key === 'Enter') { e.preventDefault(); pinEntry('ok'); }
+    return;
+  }
+  if (e.key === 'Backspace') { e.preventDefault(); pinEntry('back'); }
+  else if (e.key === 'Enter') { e.preventDefault(); pinEntry('ok'); }
+  else if (/^[0-9]$/.test(e.key)) { e.preventDefault(); pinEntry(e.key); }
+});
 document.addEventListener('submit', e => {
+  if (e.target && e.target.closest('form.pin-type-form')) { e.preventDefault(); pinEntry('ok'); return; }
   const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
   const showErr = err => { if (err && (err.code === 'session' || err.code === 'family')) { handleErr(err); render(); return; } const p = document.querySelector(`form[data-form="${f.dataset.form}"] .form-err`) || f.querySelector('.form-err'); if (p) p.textContent = err.message; else toast(err.message, true); };
   if (ui.busy && f.dataset.form !== 'setup') { toast('Hang on — still saving…'); return; }
@@ -1110,5 +1231,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=8').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=9').catch(() => {});
 window.__bank = { get state() { return S; }, get dev() { return dev; }, get sess() { return sess; }, ui, E, render, refresh, applyTheme, setTheme: t => { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(); }, setFeatures: f => { apiFeatures = Object.assign({}, apiFeatures, f || {}); } };
