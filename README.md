@@ -1,9 +1,9 @@
-# Piggy Bank 🐷 — family piggy-bank prototype
+# Centsible Kids — family bank (PWA)
 
 A clickable **prototype** of a parent-run kids' bank. Pretend money only — it is a ledger, no real bank, no real accounts.
 Static HTML/CSS/JS (no backend). Demo data is stored in your browser's localStorage.
 
-**Demo logins:** Cora PIN `1111` · Amelia PIN `2222` · Grown-ups passcode `0000` (then pick Sergio or Ashley).
+**Demo logins:** Cora PIN `1111` · Amelia PIN `2222` · Parent passcode `0000` (then pick Sergio or Ashley).
 
 Use the **🧪 Demo** button (top right) to fast-forward 1 week / 1 month or reset the demo.
 

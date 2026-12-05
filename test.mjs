@@ -209,7 +209,7 @@ console.log('chart/projection tests passed');
   const s = E.newState(E.fromYMD(2026, 12, 7)); // a Monday
   assert.equal(E.dow(s.today), 1);
   const by = 'Sergio';
-  const bad = [{}, { title: 'x', cents: 0, kids: ['cora'] }, { title: 'x', cents: 1.5, kids: ['cora'] }, { title: 'x', cents: 50001, kids: ['cora'] }, { title: 'x', cents: 100, kids: [] }, { title: 'x', cents: 100, kids: ['zed'] }, { title: 'x', cents: 100, kids: ['cora'], bucket: 'gift' }, { title: 'x', cents: 100, kids: ['cora'], dueTime: '25:00' }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'days', days: [] } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'days', days: [7] } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'sometimes' } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'once', date: '2026-12-01' } }, { title: 'x'.repeat(61), cents: 100, kids: ['cora'] }];
+  const bad = [{}, { title: 'x', cents: 0, kids: ['cora'] }, { title: 'x', cents: 1.5, kids: ['cora'] }, { title: 'x', cents: 50001, kids: ['cora'] }, { title: 'x', cents: 100, assignment: 'assigned', kids: [] }, { title: 'x', cents: 100, kids: ['zed'] }, { title: 'x', cents: 100, kids: ['cora'], bucket: 'gift' }, { title: 'x', cents: 100, kids: ['cora'], dueTime: '25:00' }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'days', days: [] } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'days', days: [7] } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'sometimes' } }, { title: 'x', cents: 100, kids: ['cora'], schedule: { kind: 'once', date: '2026-12-01' } }, { title: 'x'.repeat(61), cents: 100, kids: ['cora'] }];
   for (const b of bad) assert.throws(() => E.createChore(s, b, by), JSON.stringify(b));
   const c = E.createChore(s, { title: 'Make bed', cents: 100, kids: ['cora', 'amelia'], schedule: { kind: 'daily' }, dueTime: '08:30' }, by);
   assert.equal(s.choreItems.length, 2); assert.equal(c.bucket, 'spend');
@@ -240,8 +240,7 @@ console.log('chart/projection tests passed');
   const ti = s.choreItems.find(i => i.choreId === d.id); E.updateChore(s, d.id, { cents: 75, title: 'Trash out' }); assert.equal(ti.cents, 75); assert.equal(ti.title, 'Trash out');
   E.skipChore(s, ti.id, by); assert.equal(ti.status, 'skipped'); assert.throws(() => E.completeChore(s, ti.id, 'cora'), /not open/);
   const wi = s.choreItems.find(i => i.choreId === w.id); E.completeChore(s, wi.id, 'amelia'); E.retireChore(s, w.id); assert.equal(wi.status, 'pending'); E.approveChore(s, wi.id, by); assert.equal(E.balance(s, 'amelia', 'save'), 200);
-  const board = E.choreBoard(s, {}); assert.equal(board.kids.length, 2); assert(board.kids[0].totals);
-  assert.equal(E.choreBoard(s, { showTotals: false }).kids[0].totals, null);
+  const board = E.choreBoard(s, {}); assert.equal(board.kids.length, 2); assert.equal(board.kids[0].totals, undefined); assert.equal(board.showTotals, false); // the board never carries balances
   assert.throws(() => E.updateChore(s, w.id, { cents: 5 }), /retired/);
   console.log('chore tests passed');
 }

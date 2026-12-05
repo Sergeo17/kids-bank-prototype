@@ -1,6 +1,6 @@
 // Tiny offline cache: network first, fall back to cache. Bump VERSION to refresh.
-const VERSION = 'piggy-v16';
-const FILES = ['./', 'index.html', 'styles.css', 'styles.css?v=16', 'app.js', 'app.js?v=16', 'engine.js', 'engine.js?v=16', 'config.js', 'config.js?v=16', 'manifest.webmanifest', 'manifest.webmanifest?v=16', 'vendor/qrcode-generator.js', 'vendor/qrcode-generator.js?v=16', 'vendor/jsQR.min.js', 'vendor/jsQR.min.js?v=16', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon.svg'];
+const VERSION = 'centsible-v17';
+const FILES = ['./', 'index.html', 'styles.css', 'styles.css?v=17', 'app.js', 'app.js?v=17', 'engine.js', 'engine.js?v=17', 'config.js', 'config.js?v=17', 'manifest.webmanifest', 'manifest.webmanifest?v=17', 'vendor/qrcode-generator.js', 'vendor/qrcode-generator.js?v=17', 'vendor/jsQR.min.js', 'vendor/jsQR.min.js?v=17', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon.svg', 'icons/favicon-32.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
