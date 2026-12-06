@@ -1,7 +1,9 @@
 import * as E from './engine.js?v=18';
+import { installExt } from './ext.js?v=18';
 import { API_URL, APPLE_CLIENT_ID, APPLE_REDIRECT_URI, GOOGLE_CLIENT_ID, APP_VERSION } from './config.js?v=18';
 const { fmt, fmtSigned, fmtDay, fmtDayShort, fmtDayLong, fmtPct } = E;
 
+let X = null; // ext.js (admin page + feedback), installed after A and forms exist
 const KEY = 'piggy-bank-demo-v1';
 const KEY_OLD = 'bank-of-oink-demo-v1';
 const BRAND = 'Centsible Kids';
@@ -674,7 +676,7 @@ function kidSettingsSheet() {
   const k = S.kids[ui.kid];
   sheet(`<div class="sheet-h"><b>⚙️ My settings</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
     <div class="set-list"><button type="button" class="set-row" data-act="pickEmoji"><span aria-hidden="true">${avatar(k)}</span><b>Change my picture</b><span class="chev" aria-hidden="true">›</span></button>
-    <button type="button" class="set-row" data-act="changePinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change PIN</b><span class="chev" aria-hidden="true">›</span></button></div>${themeBlock()}`);
+    <button type="button" class="set-row" data-act="changePinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change PIN</b><span class="chev" aria-hidden="true">›</span></button>${X ? X.kidRow() : ''}</div>${themeBlock()}`);
 }
 function changePinSheet() {
   sheet(`<div class="sheet-h"><button class="back" data-act="kidSettings" aria-label="Back">‹</button><b>🔑 Change PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
@@ -1655,7 +1657,7 @@ function realSettings() {
   const meP = (S.parents || []).find(p => sess && p.id === sess.parent) || {};
   const parents = (S.parents || []).map(p => `<li class="kid-row"><span class="avatar" style="--c:#1c5e66">${esc(p.emoji || '🙂')}</span><div class="who"><b>${esc(p.name)}</b><small>Kids call ${meP.id === p.id ? 'you' : 'them'} ${esc(p.kidName || String(p.name).split(' ')[0])}</small></div></li>`).join('');
   const profileCard = `<section class="card" data-tour="profile"><div class="card-h"><b>You</b></div><form data-form="profile" class="form">${parentNameFields(meP.name || '', meP.kidName || '')}<p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save</button></form></section>`;
-  return `${profileCard}${parentSecurityCard()}<section class="card"><div class="card-h"><b>Kids</b><button class="pill" data-act="addKidSheet">+ Add a kid</button></div>
+  return `${profileCard}${X ? X.settingsCard() : ''}${parentSecurityCard()}<section class="card"><div class="card-h"><b>Kids</b><button class="pill" data-act="addKidSheet">+ Add a kid</button></div>
     <ul class="kid-list">${kids || '<li class="muted">No kids yet.</li>'}</ul><p class="fine">Edit changes a kid's name, picture, color, or PIN.</p></section>
   <section class="card" data-tour="grownups"><div class="card-h"><b>Parents</b><button class="pill" data-act="inviteSheet">+ Invite</button></div>
     <ul class="kid-list">${parents}</ul><p class="fine">Parents sign in with Google. Invite your spouse so they can sign in too.</p></section>
@@ -2116,9 +2118,10 @@ async function refresh() {
   try {
     const res = await api('state'); S = res.state; setSync('ok');
     if (sess.role === 'kid') { if (ui.screen !== 'kid') { ui.kid = sess.kid; ui.screen = 'kid'; ui.tab = 'home'; } }
-    else if (ui.screen !== 'parent' && ui.screen !== 'setup' && ui.screen !== 'pair' && ui.screen !== 'board') { ui.parent = S.parents.find(p => p.id === sess.parent); ui.screen = 'parent'; ui.ptab = ui.ptab || 'overview'; }
+    else if (ui.screen !== 'parent' && ui.screen !== 'setup' && ui.screen !== 'pair' && ui.screen !== 'board' && ui.screen !== 'admin') { ui.parent = S.parents.find(p => p.id === sess.parent); ui.screen = 'parent'; ui.ptab = ui.ptab || 'overview'; }
     else if (!ui.parent || !S.parents.find(p => p.id === ui.parent.id)) ui.parent = S.parents.find(p => p.id === sess.parent) || ui.parent;
     sess.exp = Date.now() + ((sess.ttl || (sess.role === 'kid' ? 6 * 3600 : 3600)) - 60) * 1000; setJSON(SESSION_KEY, sess);
+    if (X) X.onState();
     safeRender();
   } catch (e) { setSync(e.code === 'offline' ? 'offline' : 'ok'); if (e.code === 'session' || e.code === 'device') { handleErr(e); render(); } }
   finally { refreshing = false; }
@@ -2936,6 +2939,7 @@ function syncDemoBanner() {
   document.body.classList.add('demo-on');
 }
 function render() {
+  if (X && ui.screen === 'parent') X.onState();
   syncFeatures(); syncDemoBanner(); if (ui.screen === 'parent' && ui.ptab === 'settings') setTimeout(initRuleTabs, 0);
   if (ui.ptab === 'chores' && !E.choresOn(S)) ui.ptab = 'overview';
   if (ui.screen === 'board' && !E.choresOn(S)) { ui.screen = 'home'; ui.boardMode = false; ui.board = null; }
@@ -2945,6 +2949,7 @@ function render() {
   if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho(); else if (scr === 'pair') html = viewPair(); else if (scr === 'scan') html = viewScan(); else if (scr === 'setup') html = viewSetup(); else if (scr === 'parentSignIn') html = viewParentSignIn();
   else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[ui.tab](k)); }
   else if (scr === 'board') html = boardView();
+  else if (scr === 'admin') html = X.adminView();
   else if (ui.ptab === 'settings') html = parentShell(pSettings());
   else if (ui.ptab === 'chores') html = parentShell(pChores());
   else if (ui.pKid && S.kids[ui.pKid]) html = parentShell(pKidDetail(S.kids[ui.pKid]));
@@ -2997,6 +3002,7 @@ document.addEventListener('submit', e => {
   try { r = forms[f.dataset.form](fd); } catch (err) { showErr(err); return; }
   Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'createFamily') { const keep = [...f.elements].filter(x => x.name && x.type !== 'submit').map(x => [x.name, x.value]); render(); keep.forEach(([n, v]) => { const el = document.querySelector(`form[data-form="createFamily"] [name="${n}"]`); if (el && !el.value) el.value = v; }); } showErr(err); });
 });
+X = installExt({ A, forms, api, ui, esc, toast, sheet, closeSheet, render, getSess: () => sess, isReal, handleErr, APP_VERSION });
 if (kitchenOn() && ui.screen === 'home') { ui.screen = 'board'; loadBoard(); }
 if (isReal()) { if (sess && sess.role === 'parent' && remOk() && parentIdleMs() > autoLockMin() * 60000) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} ui.screen = 'home'; } }
 render(); setSync('ok');
