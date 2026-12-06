@@ -594,7 +594,7 @@ function kidSettingsSheet() {
   const k = S.kids[ui.kid];
   sheet(`<div class="sheet-h"><b>⚙️ My settings</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
     <div class="set-list"><button type="button" class="set-row" data-act="pickEmoji"><span aria-hidden="true">${avatar(k)}</span><b>Change my picture</b><span class="chev" aria-hidden="true">›</span></button>
-    <button type="button" class="set-row" data-act="changePinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change PIN</b><span class="chev" aria-hidden="true">›</span></button></div>`);
+    <button type="button" class="set-row" data-act="changePinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change PIN</b><span class="chev" aria-hidden="true">›</span></button></div>${themeBlock()}${isReal() ? `<p class="fine">Status: ${esc(({ ok: 'Synced', syncing: 'Syncing…', offline: 'Can’t reach the bank — will retry' })[syncState] || syncState)}</p>` : ''}`);
 }
 function changePinSheet() {
   sheet(`<div class="sheet-h"><button class="back" data-act="kidSettings" aria-label="Back">‹</button><b>🔑 Change PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
@@ -1120,7 +1120,7 @@ const PARENT_STEPS = [
   { sel: '.parent-total', ptab: 'overview', title: "Everyone's money", text: "The total across all your kids. Tap a kid below to open their Spend, Save and Give jars, history and goals.", when: () => kidList().length },
   { sel: '.kidcards .pkid', ptab: 'overview', title: 'Each kid', text: "💸 Spend is for now, 🌱 Save grows with interest, 💛 Give is for helping others.", when: () => kidList().length },
   { sel: '.parent-acts-card', ptab: 'overview', title: 'Adding money', get text() { return 'Deposit extra money' + (E.choresOn(S) ? ', log chores' : '') + (E.giftsOn(S) ? ', or add a gift envelope' : '') + ". “Withdraw” logs money you take out for a store or Apple Cash, and Add to Give fills a kid's Give jar."; }, when: () => kidList().length },
-  { sel: '[data-tour=cash]', ptab: 'overview', title: 'Cash to hand over', text: "When a kid takes cash out of Spend it leaves their balance right away, like an ATM. It shows up here. Give them the cash and tap Handed over. Tap an item to see details, or to undo it if it was a mistake.", when: () => E.cashToHandOver(S).length },
+  { sel: '[data-tour=cash]', ptab: 'overview', title: 'Cash to hand over', text: "When a kid takes cash out of Spend it leaves their balance right away, like an ATM. It shows up here. Give them the cash and tap Handed over. When a kid asks you to buy something, it shows under Things to buy; tap Bought it when you have. Tap an item for details, or to undo it. To move a kid's money between jars, open their page and tap Move money.", when: () => E.cashToHandOver(S).length },
   { when: () => E.choresOn(S), sel: '[data-tour=chores]', ptab: 'overview', title: 'Chores', text: "Set up chores with a payout and a schedule, assigned to certain kids or open for anyone to grab. Kids check them off, you approve in one tap, and the money lands in their jar. Kids who team up on an open chore earn a bonus. The family board shows what's up for grabs on a kitchen iPad.", when: () => kidList().length },
   { sel: '[data-tour=ready]', ptab: 'overview', title: 'Ready to donate', text: "When a kid gives and you say yes, the gift waits here. Tap Pay out: we open the charity's page with the amount filled in. You pay there, then tell us it's done." },
   { sel: '[data-tour=rules-allow]', ptab: 'settings', title: 'Allowance', text: "Pick the weekly amount, the day and the time, for everyone or a different amount for each kid. The bank pays by itself." },
@@ -1390,6 +1390,7 @@ function mmRefresh(f) {
   else if (to === 'give') say = 'One way: money in Give can only go to a charity, and it stops earning interest.';
   const over = c > max;
   f.querySelector('.mm-info').textContent = (c && !over ? E.say(from === 'save' && to === 'spend' && S.settings.lockupOn !== false && S.settings.coolingDays ? 'moveWait' : 'moveDone', 'parent', { kidName: k.name, cents: c, from: JAR_LABEL[from], to: JAR_LABEL[to], days: S.settings.coolingDays }) + '. ' : '') + say + (over ? ' ' + k.name + ' only has ' + fmt(max) + ' there to move.' : '');
+  const all = [...f.querySelectorAll('.chip-btn')].pop(); if (all && /^All/.test(all.textContent)) { all.textContent = 'All ' + fmt(max); all.dataset.v = (max / 100).toFixed(2); all.hidden = max <= 0; }
   const go = f.querySelector('.mm-go'); if (go) go.textContent = from === 'save' && to === 'spend' && S.settings.lockupOn !== false && S.settings.coolingDays ? 'Start the wait' : 'Move ' + (c && !over ? fmt(c) : 'money');
 }
 function moneySheet(opts) {
@@ -1975,9 +1976,10 @@ const forms = {
   },
   async joinFamily(fd) {
     if (!ui.signup || !ui.signup.invite) throw new Error('Please open your invite link again.');
+    const kidName = parentKidName(fd);
     ui.busy = true; render();
     try {
-      const j = await apiCall('acceptInvite', { args: { signupToken: ui.signup.token, code: ui.signup.invite, parentName: String(fd.get('parentName') || '').trim(), kidName: parentKidName(fd) } });
+      const j = await apiCall('acceptInvite', { args: { signupToken: ui.signup.token, code: ui.signup.invite, parentName: String(fd.get('parentName') || '').trim(), kidName } });
       ui.invite = ''; clearSignup();
       try { history.replaceState({}, '', location.pathname); } catch (e) {}
       await startParentSession(j);
@@ -1992,9 +1994,10 @@ const forms = {
   },
   async createFamily(fd) {
     if (!ui.signup) throw new Error('Please sign in again first.');
+    const kidName = parentKidName(fd); // check before anything re-renders, so typed answers are never lost
     ui.busy = true; render();
     try {
-      const res = await apiCall('createFamily', { args: { signupToken: ui.signup.token, name: String(fd.get('name') || '').trim(), parentName: String(fd.get('parentName') || '').trim(), kidName: parentKidName(fd) } });
+      const res = await apiCall('createFamily', { args: { signupToken: ui.signup.token, name: String(fd.get('name') || '').trim(), parentName: String(fd.get('parentName') || '').trim(), kidName } });
       clearSignup();
       await startParentSession(res);
       ui.screen = 'setup'; ui.setupStep = 'kids'; toast('Your family bank is created 🎉');
@@ -2215,7 +2218,6 @@ const A = {
   toSave() { const k = ui.kid; sheet(`<div class="sheet-h"><b>🌱 Move to Save</b><button class="x" data-act="closeSheet">×</button></div><form data-form="moveSpend" class="form"><label>How much?</label>${amtField('amt', bal(k, 'spend'))}<p class="form-err" role="alert"></p><p class="fine">Moving to Save is instant. Save earns interest each month.</p><button class="btn primary wide" type="submit">Move it</button></form>`); return true; },
   askMove() { const k = ui.kid, max = E.movableSave(S, k); sheet(`<div class="sheet-h"><b>⏳ Move Save → Spend</b><button class="x" data-act="closeSheet">×</button></div><form data-form="moveSave" class="form"><label>How much?</label>${amtField('amt', max)}<p class="form-err" role="alert"></p><p class="info">You'll wait <b>${S.settings.coolingDays} days</b> (until ${fmtDay(S.today + S.settings.coolingDays)}). The money stays in Save and keeps earning. Then you pick: move it or cancel.</p><button class="btn primary wide" type="submit">Start the wait</button></form>`); return true; },
   newGoal() { goalSheet(null); return true; },
-  newGoalOld() { sheet(`<div class="sheet-h"><b>🎯 New goal</b><button class="x" data-act="closeSheet">×</button></div><form data-form="goal" class="form"><label>Pick a picture</label><div class="emojis">${['🦄', '🎮', '🎨', '🧸', '🚲', '📚', '🎧', '🏰', '⚽', '🐶', '🧩', '⭐'].map((e, i) => `<label><input type="radio" name="emoji" value="${e}" ${i === 0 ? 'checked' : ''}><span>${e}</span></label>`).join('')}</div><label>What are you saving for?</label><input name="name" maxlength="28" placeholder="New bike" required><label>How much does it cost?</label><div class="amt-in big"><span>$</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="0.00" required></div><p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Add goal</button></form>`); return true; },
   editGoal(el) { const g = S.goals.find(x => x.id === +el.dataset.g); if (g) goalSheet(g); return true; },
   gpCat(el) { const f = document.getElementById('gp-form'); f.dataset.cat = el.dataset.c; const q = document.getElementById('gp-q'); if (q) q.value = ''; gpGrid(f); return true; },
   gpPick(el) { const f = document.getElementById('gp-form'); f.querySelector('input[name=emoji]').value = el.dataset.e; gpPhoto(f, null, false); gpPreview(f); gpGrid(f); return true; },
@@ -2326,7 +2328,7 @@ const A = {
   openWithdraw() { moneySheet({ action: 'withdraw', kid: ui.pKid || (ui.pMoney && ui.pMoney.kid) }); return true; },
   openGiftEnv() { giftEnvSheet(); return true; },
   openAddGive() { addGiveSheet(); return true; },
-  fill(el) { const i = el.closest('form').querySelector('input[name=amt]'); i.value = el.dataset.v; i.focus(); return true; },
+  fill(el) { const i = el.closest('form').querySelector('input[name=amt]'); i.value = el.dataset.v; i.focus(); i.dispatchEvent(new Event('input', { bubbles: true })); return true; },
   demoMenu() { return settingsMenu(); },
   settingsMenu() { return settingsMenu(); },
   useDemo() { closeSheet(); const real = isReal() ? { ...dev, real: undefined } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', real }; setJSON(DEVICE_KEY, dev); sess = null; S = load(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
@@ -2669,6 +2671,7 @@ document.addEventListener('input', e => {
   if (e.target && e.target.closest && e.target.closest('#gp-form') && /^(name|amt)$/.test(e.target.name || '')) gpPreview(document.getElementById('gp-form'));
   if (e.target && e.target.matches && e.target.matches('.kid-form input[name=name]')) { const b = e.target.closest('form').querySelector('.save-kid-btn'); if (b) b.textContent = saveKidLabel(e.target.value); const n = document.querySelector('.added-note'); if (n) n.remove(); }
   if (e.target && e.target.matches && e.target.matches('input[name=kidName]')) { const f = e.target.closest('form'); f.querySelectorAll('.kn-chips .chip-btn').forEach(b => b.classList.toggle('on', b.dataset.v !== '' ? b.dataset.v === e.target.value : !KID_NAME_CHIPS.includes(e.target.value) && !!e.target.value)); }
+  { const mf = e.target && e.target.closest && e.target.closest('form[data-form="pMove"]'); if (mf) { mmRefresh(mf); return; } }
   const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]');
   if (e.target && e.target.matches && e.target.matches('.rate-rng')) { ratePaint(e.target.closest('.rate'), +e.target.value); return; }
   if (rf) { matchPreview(rf); updateRulesPreview(rf); return; }
@@ -2694,7 +2697,7 @@ document.addEventListener('submit', e => {
   if (ui.busy) { toast('Hang on — still saving…'); return; }
   let r; const fd = new FormData(f);
   try { r = forms[f.dataset.form](fd); } catch (err) { showErr(err); return; }
-  Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'createFamily') render(); showErr(err); });
+  Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'createFamily') { const keep = [...f.elements].filter(x => x.name && x.type !== 'submit').map(x => [x.name, x.value]); render(); keep.forEach(([n, v]) => { const el = document.querySelector(`form[data-form="createFamily"] [name="${n}"]`); if (el && !el.value) el.value = v; }); } showErr(err); });
 });
 if (kitchenOn() && ui.screen === 'home') { ui.screen = 'board'; loadBoard(); }
 render(); setSync('ok');
