@@ -674,7 +674,7 @@ function kidSettingsSheet() {
   const k = S.kids[ui.kid];
   sheet(`<div class="sheet-h"><b>⚙️ My settings</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
     <div class="set-list"><button type="button" class="set-row" data-act="pickEmoji"><span aria-hidden="true">${avatar(k)}</span><b>Change my picture</b><span class="chev" aria-hidden="true">›</span></button>
-    <button type="button" class="set-row" data-act="changePinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change PIN</b><span class="chev" aria-hidden="true">›</span></button></div>${themeBlock()}${isReal() ? `<p class="fine">Status: ${esc(({ ok: 'Synced', syncing: 'Syncing…', offline: 'Can’t reach the bank — will retry' })[syncState] || syncState)}</p>` : ''}`);
+    <button type="button" class="set-row" data-act="changePinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change PIN</b><span class="chev" aria-hidden="true">›</span></button></div>${themeBlock()}`);
 }
 function changePinSheet() {
   sheet(`<div class="sheet-h"><button class="back" data-act="kidSettings" aria-label="Back">‹</button><b>🔑 Change PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
@@ -964,6 +964,114 @@ function viewStatement(k, key) {
   <p class="fine">Pretend money kept in the family ledger. ${E.giftsOn(S) ? "Gift envelopes you hold for a surprise stay off your sister's statement. " : ''}Allowances and interest are posted automatically.</p></article></div>`;
 }
 
+// ---------- parent insights (v18): balance over time + totals; server `insights` in real mode, local mirror in demo ----------
+const INS_JARS = [['spend', 'Spend', '#4a90c2'], ['save', 'Save', '#2f9e7a'], ['give', 'Give', '#d9a53a'], ['gift', 'Gifts', '#8a6bd1']];
+const INS_RANGES = [['1m', '1M'], ['3m', '3M'], ['ytd', 'YTD'], ['1y', '1Y'], ['all', 'All']];
+const INS_PERIODS = [['month', 'This month'], ['year', 'This year'], ['all', 'All time']];
+function localInsights() {
+  const kids = kidList(), today = S.today, ty = E.toYMD(today);
+  const starts = { month: E.fromYMD(ty.y, ty.m, 1), year: E.fromYMD(ty.y, 1, 1), all: -1e9 };
+  const z = () => ({ allowance: 0, interest: 0, otherIn: 0, spent: 0, saved: 0, donated: 0, match: 0, donations: 0 });
+  const totals = {};
+  for (const p of Object.keys(starts)) {
+    totals[p] = { family: z() }; kids.forEach(k => { totals[p][k.id] = z(); });
+    for (const t of S.txs) {
+      const o = totals[p][t.kid]; if (!o || t.day < starts[p] || t.day > today) continue;
+      if (t.type === 'allowance') o.allowance += t.cents; else if (t.type === 'interest') o.interest += t.cents;
+      else if (t.cat === 'deposit' || (t.cat === 'give-in' && t.source === 'parent')) o.otherIn += t.cents;
+      if (t.cat === 'spend') o.spent -= t.cents;
+      if (t.bucket === 'save' && t.type !== 'interest') o.saved += t.cents;
+    }
+    for (const d of (S.donations || [])) { const o = totals[p][d.kid]; const day = d.donatedDay != null ? d.donatedDay : d.day; if (!o || d.status !== 'donated' || day < starts[p] || day > today) continue; o.donated += d.cents; o.match += d.matchCents || 0; o.donations++; }
+    kids.forEach(k => { for (const f of Object.keys(totals[p].family)) totals[p].family[f] += totals[p][k.id][f]; });
+  }
+  const first = Math.min(S.txs.length ? Math.min(...S.txs.map(t => t.day)) : today, today - 1), span = Math.max(1, today - first + 1), step = span > 400 ? 7 : 1, days = [];
+  for (let d = first; d <= today; d += step) days.push(d); if (days[days.length - 1] !== today) days.push(today);
+  const zeros = () => days.map(() => 0), kidSeries = {}, jarSeries = {}, kidJars = {};
+  kids.forEach(k => { kidSeries[k.id] = zeros(); kidJars[k.id] = {}; INS_JARS.forEach(([j]) => { kidJars[k.id][j] = zeros(); }); }); INS_JARS.forEach(([j]) => { jarSeries[j] = zeros(); });
+  const idx = d => { let lo = 0, hi = days.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (days[m] >= d) hi = m; else lo = m + 1; } return lo; };
+  for (const t of S.txs) { if (!kidSeries[t.kid] || !jarSeries[t.bucket]) continue; const i = idx(t.day); kidSeries[t.kid][i] += t.cents; jarSeries[t.bucket][i] += t.cents; kidJars[t.kid][t.bucket][i] += t.cents; }
+  const run = a => { let c = 0; for (let i = 0; i < a.length; i++) { c += a[i]; a[i] = c; } };
+  Object.values(kidSeries).forEach(run); Object.values(jarSeries).forEach(run); Object.values(kidJars).forEach(m => Object.values(m).forEach(run));
+  const jars = {}; INS_JARS.forEach(([j]) => { if (jarSeries[j].some(v => v !== 0)) jars[j] = jarSeries[j]; });
+  return { today, kids: kids.map(k => ({ id: k.id, name: k.name, emoji: k.emoji, color: k.color })), totals, series: { days, kids: kidSeries, jars, kidJars }, hasData: S.txs.length > 0 };
+}
+const insState = () => (ui.ins = ui.ins || { kid: 'all', period: 'month', view: 'kids', range: '3m', data: null, key: '', loading: false, err: '' });
+function insData() {
+  const st = insState(), key = S.txs.length + ':' + S.today + ':' + kidList().length + ':' + (isReal() ? 'r' : 'd');
+  if (st.key !== key) { st.data = null; st.err = ''; st.key = key; }
+  if (st.data) return st.data;
+  if (!isReal()) { st.data = localInsights(); return st.data; }
+  if (!st.loading && !st.err) {
+    st.loading = true;
+    api('insights').then(r => { st.data = r.result; st.loading = false; if (ui.screen === 'parent' && ui.ptab === 'overview') render(); }).catch(e => { st.loading = false; st.err = e.code === 'offline' ? 'Offline. Charts will load when the connection is back.' : 'Could not load insights.'; if (ui.screen === 'parent' && ui.ptab === 'overview') render(); });
+  }
+  return null;
+}
+const insMoney = c => (c < 0 ? '−' : '') + fmt(Math.abs(c)).replace(/\.00$/, '');
+function insChartSvg(d) {
+  const st = insState(), ser = d.series, today = d.today, ty = E.toYMD(today);
+  const start = { '1m': today - 30, '3m': today - 91, ytd: E.fromYMD(ty.y, 1, 1), '1y': today - 365, all: -1e9 }[st.range];
+  let from = ser.days.findIndex(x => x >= start); if (from < 0) from = 0; if (ser.days.length - from < 2) from = Math.max(0, ser.days.length - 2);
+  const days = ser.days.slice(from);
+  let layers;
+  if (st.kid === 'all' && st.view === 'kids') layers = d.kids.map(k => ({ name: k.name, color: k.color, vals: ser.kids[k.id].slice(from) }));
+  else { const src = st.kid === 'all' ? ser.jars : ser.kidJars[st.kid] || {}; layers = INS_JARS.filter(([j]) => src[j] && src[j].some(v => v !== 0)).map(([j, n, c]) => ({ name: n, color: c, vals: src[j].slice(from) })); }
+  layers = layers.filter(l => l.vals.some(v => v !== 0));
+  if (!d.hasData || !layers.length || days.length < 2) return { html: '<p class="ins-empty">Charts fill in as money moves.</p>', layers: [], days: [] };
+  const W = 600, H = 220, L = 40, R = 8, T = 8, B = 24, pw = W - L - R, ph = H - T - B;
+  const totals = days.map((_, i) => layers.reduce((a, l) => a + Math.max(0, l.vals[i]), 0)), mx = Math.max(100, ...totals);
+  const nice = (() => { const raw = mx / 3, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag; })(), top = nice * 3;
+  const X = i => L + (days.length === 1 ? 0 : pw * i / (days.length - 1)), Y = v => T + ph - ph * v / top;
+  let base = days.map(() => 0), paths = '';
+  layers.forEach(l => {
+    const upper = l.vals.map((v, i) => base[i] + Math.max(0, v));
+    const pts = upper.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' L'), back = base.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).reverse().join(' L');
+    paths += `<path d="M${pts} L${back} Z" fill="${esc(l.color)}" fill-opacity=".82" stroke="${esc(l.color)}" stroke-width="1"/>`; base = upper;
+  });
+  const grid = [0, 1, 2, 3].map(g => { const v = nice * g, y = Y(v); return `<line x1="${L}" x2="${W - R}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="ins-grid"/><text x="${L - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="ins-ax">$${Math.round(v / 100)}</text>`; }).join('');
+  const xl = [...new Set([0, Math.floor((days.length - 1) / 2), days.length - 1])].map((i, n, arr) => `<text x="${X(i).toFixed(1)}" y="${H - 6}" text-anchor="${n === 0 ? 'start' : n === arr.length - 1 ? 'end' : 'middle'}" class="ins-ax">${esc(E.fmtDayShort(days[i]))}</text>`).join('');
+  const last = layers.map(l => `${l.name} ${insMoney(l.vals[l.vals.length - 1])}`).join(', ');
+  const html = `<div class="ins-plot" data-ins-plot><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Balance over time, ${esc(E.fmtDayShort(days[0]))} to ${esc(E.fmtDayShort(days[days.length - 1]))}. Now: ${esc(last)}" >${grid}${paths}${xl}<line class="ins-cur" x1="0" x2="0" y1="${T}" y2="${T + ph}" hidden/></svg><div class="ins-tip" role="status" hidden></div></div>
+    <ul class="ins-legend">${layers.map(l => `<li><i style="background:${esc(l.color)}"></i>${esc(l.name)}</li>`).join('')}</ul>`;
+  return { html, layers, days, geo: { W, L, R, pw } };
+}
+function insTiles(d) {
+  const st = insState(), t = (d.totals[st.period] || {})[st.kid === 'all' ? 'family' : st.kid] || {};
+  const tile = (label, v, sub, tp) => `<div class="ins-tile"><small>${label}${tp ? tip(tp) : ''}</small><b>${insMoney(v || 0)}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
+  return `<div class="ins-tiles">${tile('Allowance in', t.allowance, '', 'Weekly allowance paid in this period.')}${tile('Interest earned', t.interest, '', 'Interest paid into Spend and Save.')}${tile('Saved', t.saved, '', 'Net added to Save (not counting interest). Moves out of Save lower it.')}${tile('Spent', t.spent, '', 'Cash and buy withdrawals from Spend.')}${S.settings.giveOn === false ? '' : tile('Donated', t.donated, t.match ? '+ ' + insMoney(t.match) + ' your match' : (t.donations ? '' : ''), 'Gifts a parent approved. Your match is shown apart because it is your money, not the kid’s.')}</div>`;
+}
+function insightsCard() {
+  const kids = kidList(); if (!kids.length) return '';
+  const st = insState(), d = insData();
+  const chip = (grp, v, l, on) => `<button type="button" class="ins-chip${on ? ' on' : ''}" data-act="insSet" data-g="${grp}" data-v="${esc(v)}" aria-pressed="${on}">${esc(l)}</button>`;
+  let body;
+  if (!d) body = `<p class="ins-empty">${st.err ? esc(st.err) : 'Loading…'}</p>`;
+  else {
+    const ch = insChartSvg(d); ui.insChart = ch.layers.length ? ch : null;
+    body = `<div class="ins-row"><div class="ins-chips" role="group" aria-label="Kid">${chip('kid', 'all', 'All', st.kid === 'all')}${kids.map(k => chip('kid', k.id, k.name, st.kid === k.id)).join('')}</div></div>
+      <h4 class="ins-h">Balance over time${tip('Each kid’s total balance, stacked. Choose “By jar” to see the family total split into Spend, Save and Give. Tap or hover the chart for the exact amounts on a day.')}</h4>
+      <div class="ins-row ins-ctl">${st.kid === 'all' ? `<div class="ins-chips" role="group" aria-label="Stack by">${chip('view', 'kids', 'By kid', st.view === 'kids')}${chip('view', 'jars', 'By jar', st.view === 'jars')}</div>` : ''}<div class="ins-chips" role="group" aria-label="Range">${INS_RANGES.map(([v, l]) => chip('range', v, l, st.range === v)).join('')}</div></div>
+      ${ch.html}
+      <h4 class="ins-h">Totals</h4>
+      <div class="ins-row"><div class="ins-chips" role="group" aria-label="Period">${INS_PERIODS.map(([v, l]) => chip('period', v, l, st.period === v)).join('')}</div></div>
+      ${insTiles(d)}`;
+  }
+  return `<section class="card insights" data-tour="insights"><div class="card-h"><b>Insights</b></div>${body}</section>`;
+}
+function insHover(plot, clientX) {
+  const ch = ui.insChart; if (!ch || !ch.days.length) return;
+  const svg = plot.querySelector('svg'), r = svg.getBoundingClientRect(), g = ch.geo;
+  const x = (clientX - r.left) / r.width * g.W, f = Math.max(0, Math.min(1, (x - g.L) / g.pw)), i = Math.round(f * (ch.days.length - 1));
+  const cur = plot.querySelector('.ins-cur'), tp = plot.querySelector('.ins-tip'), px = g.L + g.pw * i / (ch.days.length - 1);
+  cur.setAttribute('x1', px); cur.setAttribute('x2', px); cur.removeAttribute('hidden');
+  const rows = ch.layers.map(l => `<span><i style="background:${esc(l.color)}"></i>${esc(l.name)} <b>${insMoney(l.vals[i])}</b></span>`).join('');
+  tp.innerHTML = `<b>${esc(E.fmtDay(ch.days[i]))}</b>${rows}<span class="ins-sum">Total <b>${insMoney(ch.layers.reduce((a, l) => a + l.vals[i], 0))}</b></span>`; tp.hidden = false;
+  const frac = px / g.W; tp.style.left = Math.max(0, Math.min(r.width - tp.offsetWidth, frac * r.width - tp.offsetWidth / 2)) + 'px';
+}
+document.addEventListener('pointermove', e => { const pl = e.target.closest && e.target.closest('[data-ins-plot]'); if (pl && (e.pointerType !== 'mouse' || true)) insHover(pl, e.clientX); });
+document.addEventListener('pointerdown', e => { const pl = e.target.closest && e.target.closest('[data-ins-plot]'); if (pl) insHover(pl, e.clientX); });
+
 // ---------- parent ----------
 function parentShell(inner) {
   const onSet = ui.ptab === 'settings', onChores = ui.ptab === 'chores';
@@ -1204,8 +1312,8 @@ const PARENT_STEPS = [
   { sel: '[data-tour=cash]', ptab: 'overview', title: 'Cash to hand over', text: "When a kid takes cash out of Spend it leaves their balance right away, like an ATM. It shows up here. Give them the cash and tap Handed over. When a kid asks you to buy something, it shows under Things to buy; tap Bought it when you have. Tap an item for details, or to undo it. To move a kid's money between jars, open their page and tap Move money.", when: () => E.cashToHandOver(S).length },
   { when: () => E.choresOn(S), sel: '[data-tour=chores]', ptab: 'overview', title: 'Chores', text: "Set up chores with a payout and a schedule, assigned to certain kids or open for anyone to grab. Kids check them off, you approve in one tap, and the money lands in their jar. Kids who team up on an open chore earn a bonus. The family board shows what's up for grabs on a kitchen iPad.", when: () => kidList().length },
   { sel: '[data-tour=ready]', ptab: 'overview', title: 'Ready to donate', text: "When a kid gives and you say yes, the gift waits here. Tap Pay out: we open the charity's page with the amount filled in. You pay there, then tell us it's done." },
-  { sel: '[data-tour=rules-allow]', ptab: 'settings', title: 'Allowance', text: "Pick the weekly amount, the day and the time, for everyone or a different amount for each kid. The bank pays by itself." },
-  { sel: '[data-tour=rules-interest]', ptab: 'settings', title: 'Interest', text: "Save and Spend rates are shown as a percent a year, and the bank pays one twelfth of it each month. Super interest is the exception: it is a rate per month. It is a head start: it applies until a kid has earned the amount you choose, then the regular Save rate takes over. New rates only apply going forward." },
+  { sel: '[data-tour=rules-allow]', ptab: 'settings', title: 'Allowance', text: "One amount, day and time for every kid; the bank pays by itself. Want different amounts? Turn on “Different allowance per kid” in Edit. Use the tabs at the top to jump between sections, and tap ⓘ for details." },
+  { sel: '[data-tour=rules-interest]', ptab: 'settings', title: 'Interest', text: "One set of rates for every kid. Save and Spend are a percent a year, paid monthly. Super interest is a higher Save rate per month that ends once a kid has earned the limit you choose." },
   { sel: '[data-tour=rules-lockup]', ptab: 'settings', title: 'Save lockup', text: "Money in Save waits before it can move to Spend, then the kid decides. You choose how many days, or turn it off. Giving from Save can skip the wait.", },
   { sel: '[data-tour=rules-features]', ptab: 'settings', title: 'Features', text: "Chores and gifts between sisters are off until you turn them on here. Nothing is deleted when a feature is off, and turning it back on brings everything back." },
   { sel: '[data-tour=charities]', ptab: 'settings', title: 'Charities', text: "Choose which places kids can give to in Money rules, and add your own here." },
@@ -1387,6 +1495,7 @@ function pOverview() {
   ${pendingItems()}
   ${E.choresOn(S) ? choresCard() : ''}
   ${readyCard()}
+  ${insightsCard()}
   <section class="card parent-acts-card"><div class="actions parent-acts"><button class="btn" data-act="openDeposit">💵 Deposit</button>${E.choresOn(S) ? '<button class="btn" data-act="openChores">🧹 Log chore</button>' : ''}${E.giftsOn(S) ? '<button class="btn" data-act="openGiftEnv">🎁 Gift envelope</button>' : ''}</div>
     <p class="fine acts-more"><button type="button" class="link" data-act="openWithdraw">Withdraw</button> · <button type="button" class="link" data-act="openAddGive">Add to Give</button></p></section>
   <section class="card"><div class="card-h"><b>Latest</b></div><ul class="txs">${feed.slice(0, ui.more.pfeed ? 40 : 8).map(t => txRow(t, x => S.kids[t.kid].name + (x.by && x.by !== S.kids[t.kid].name ? ' · ' + x.by : ''))).join('')}</ul>${!ui.more.pfeed ? '<button class="link" data-act="more" data-k="pfeed">Show more</button>' : ''}</section>`;
@@ -1562,10 +1671,9 @@ function themeBlock() {
 function kitchenRow() { return `<label class="switch kitchen-sw"><input type="checkbox" data-act="toggleKitchen" ${kitchenOn() ? 'checked' : ''}><span class="knob"></span><span class="sw-l">Shared family iPad: open the family board first</span></label><p class="fine">Kids tap their name and PIN to check off chores, then the board comes back. It locks itself after 2 minutes. Parents are signed out after 3.</p>`; }
 function deviceSettingsCard() {
   if (isReal()) {
-    const st = ({ ok: 'Synced', syncing: 'Syncing…', offline: 'Can’t reach the bank — will retry' })[syncState] || syncState;
     return `<section class="card"><div class="card-h"><b>This device</b></div>
       <p class="muted">${deviceLine()}</p>
-      <p class="today">Status: <b>${esc(st)}</b></p>
+      ${syncState === 'offline' ? '<p class="today warn-line">Offline. Changes will sync when the connection is back.</p>' : ''}
       ${E.choresOn(S) ? kitchenRow() : ''}
       <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
       <button class="btn danger wide" data-act="forgetAsk">Forget this device</button></section>`;
@@ -1600,46 +1708,35 @@ function rulesPreviewText(v) {
 // ---------- parent settings (v18): grouped cards, one Edit sheet each ----------
 const kline = (k, html) => `<li class="kline"><span class="kchip" style="--c:${k.color}">${k.emoji} ${esc(k.name)}</span><span class="kl-t">${html}</span></li>`;
 const matchText = () => { const b = S.settings.matchBps || 0; return b === 0 ? 'No match' : b === 5000 ? '50% match' : b === 10000 ? '1:1 match' : b % 10000 === 0 ? (b / 10000) + ':1 match' : (b / 100) + '% match'; };
-const rcard = (id, ac, ic, title, head, sub, lines, example, tour) => `<section class="rc" style="--ac:${ac}"${tour ? ` data-tour="${tour}"` : ''} data-g="${id}"><div class="rc-h"><span class="rc-ic" aria-hidden="true">${ic}</span><b>${title}</b><button class="pill" data-act="ruleEdit" data-g="${id}" aria-label="Edit ${esc(title)}">Edit</button></div>
+const tip = t => `<span class="tip"><button type="button" class="tip-b" data-act="tipToggle" aria-expanded="false" aria-label="More info">ⓘ</button><span class="tip-t" role="note">${t}</span></span>`;
+const rcard = (id, ac, ic, title, head, sub, lines, example, tour, tipText) => `<section class="rc" id="rules-${id}" style="--ac:${ac}"${tour ? ` data-tour="${tour}"` : ''} data-g="${id}"><div class="rc-h"><span class="rc-ic" aria-hidden="true">${ic}</span><b>${title}${tipText ? tip(tipText) : ''}</b><button class="pill" data-act="ruleEdit" data-g="${id}" aria-label="Edit ${esc(title)}">Edit</button></div>
   <div class="rc-head">${head}</div>${sub ? `<p class="rc-sub">${sub}</p>` : ''}${lines ? `<ul class="klines">${lines}</ul>` : ''}${example ? `<p class="rc-ex">${example}</p>` : ''}</section>`;
+const RULE_TABS = [['allowance', 'Allowance'], ['interest', 'Interest'], ['lockup', 'Savings'], ['giving', 'Giving'], ['features', 'Features']];
+function rulesTabs() {
+  const tabs = RULE_TABS.slice(); if (E.choresOn(S)) tabs.splice(4, 0, ['chores', 'Chores']);
+  return `<nav class="rtabs" aria-label="Jump to a section" data-tour="rules-tabs">${tabs.map(([id, l], i) => `<button type="button" class="rtab${i === 0 ? ' on' : ''}" data-act="ruleTab" data-t="${id}"${i === 0 ? ' aria-current="true"' : ''}>${l}</button>`).join('')}</nav>`;
+}
+/** Family-wide by default: one allowance, one interest, one lockup, one match. Kids appear here only when "Different allowance per kid" is on. */
 function rulesCards() {
   const s = S.settings, kids = kidList();
-  const sv = (c, bps) => fmt(E.roundDiv(c * bps, 10000));
-  const teaserOn = s.teaserOn !== false;
-  // Allowance
-  const aLines = kids.map(k => {
-    const sp = E.allowanceSplit(S, k.id), tot = E.allowanceFor(S, k.id), own = Number.isInteger((s.kidAllowance || {})[k.id]);
-    const pct = tot ? Math.round(100 * sp.save / tot) : 0;
-    return kline(k, `<b>${fmt(tot)}</b> a week${own ? ' <i>(their own amount)</i>' : ''}<span class="splitbar" aria-hidden="true"><span class="sb-sp" style="width:${100 - pct}%"></span><span class="sb-sv" style="width:${pct}%"></span></span><small>💸 Spend ${fmt(sp.spend)} · 🌱 Save ${fmt(sp.save)} <em>(${esc(k.name)} picks the split)</em></small>`);
-  }).join('');
-  const allowance = rcard('allowance', '#1c5e66', '💵', 'Allowance', `<b>${fmt(s.allowanceCents)}</b> every ${E.DOWS[s.allowanceDow]}`, `Paid automatically at ${hourLabel(s.allowanceHour ?? 8)} Pacific. Each kid splits it between Spend and Save, and can move money to Give any time.`, aLines, '', 'rules-allow');
-  // Interest
-  const iLines = kids.map(k => {
-    const earned = E.interestEarned(S, k.id, 'save'), on = E.teaserActive(S, k.id), rate = E.saveRateBps(S, k.id);
-    return kline(k, `Save earns ${on ? moRate(rate) : `<b>${yr(rate)}</b> a year`}${teaserOn ? (on ? ` · <span class="tag super">⭐ Super interest on</span><small>${fmt(earned)} of ${fmt(s.teaserCapCents)} earned so far</small>` : ` · <span class="tag">regular rate now</span><small>Super interest ended at ${fmt(s.teaserCapCents)} earned</small>`) : ''}`);
-  }).join('');
-  const iEx = `$20 in Save earns about <b>${cNice(saveMo(2000, teaserOn ? s.saveTeaserBps : s.saveAfterBps))}</b> this month${teaserOn ? ` with Super interest, then about ${cNice(saveMo(2000, s.saveAfterBps))}` : ''}. $20 in Spend earns about ${cNice(spendMo(2000, s.spendAprBps))}.`;
-  const interest = rcard('interest', 'var(--save)', '🌱', 'Interest', `Save <b>${yr(s.saveAfterBps)}</b> a year · Spend <b>${fmtPct(s.spendAprBps)}</b> a year`, teaserOn ? `<b>Super interest:</b> Save earns ${moRate(s.saveTeaserBps)} until a kid has earned ${fmt(s.teaserCapCents)} in Save interest. Then the regular rate. Interest is paid monthly.` : 'Super interest is off. Save earns the regular rate, paid monthly.', iLines, iEx, 'rules-interest');
-  // Lockup
+  const teaserOn = s.teaserOn !== false, per = !!s.perKidAllowance;
+  const aLines = per ? kids.map(k => kline(k, `<b>${fmt(E.allowanceFor(S, k.id))}</b> a week`)).join('') : '';
+  const allowance = rcard('allowance', '#1c5e66', '💵', 'Allowance', per ? `<b>Different per kid</b> · every ${E.DOWS[s.allowanceDow]}` : `<b>${fmt(s.allowanceCents)}</b> every ${E.DOWS[s.allowanceDow]}`, hourLabel(s.allowanceHour ?? 8) + ' Pacific', aLines, '', 'rules-allow', `Paid automatically each week. Each kid chooses how to split it between Spend and Save, and can move money to Give any time.${per ? '' : ' Turn on “Different allowance per kid” in Edit to give kids their own amounts.'}`);
+  const interest = rcard('interest', 'var(--save)', '🌱', 'Interest', `Save <b>${yr(s.saveAfterBps)}</b> · Spend <b>${fmtPct(s.spendAprBps)}</b> <span class="u">a year</span>`, teaserOn ? `⭐ Super interest ${moRate(s.saveTeaserBps)} until ${fmt(s.teaserCapCents)} earned` : 'Super interest off', '', '', 'rules-interest', 'Same for every kid. Paid on the 1st of each month. Super interest is a higher monthly Save rate that ends once a kid has earned the limit in Save interest; then the regular rate applies. Changing a rate only affects future interest.');
   const lockOn = s.lockupOn !== false && s.coolingDays > 0;
-  const lLines = kids.map(k => { const w = E.waitingMoves(S, k.id); return kline(k, w.length ? `<b>${fmt(w.reduce((a, m) => a + m.cents, 0))}</b> waiting · ${plural(Math.max(...w.map(m => E.moveDaysLeft(S, m))), 'day')} left` : 'Nothing waiting'); }).join('');
-  const lockup = rcard('lockup', 'var(--spend)', '⏳', 'Savings lockup', lockOn ? `Money waits <b>${plural(s.coolingDays, 'day')}</b> to leave Save` : '<b>Off</b> · Save moves to Spend any time', lockOn ? `After the wait, the kid decides to move it or cancel. Giving from Save ${s.giveFromSaveExempt !== false ? '<b>skips</b> the wait' : 'waits too'}. Spend → Save is always instant.` : 'Turn it on to make kids pause before spending their savings.', lockOn ? lLines : '', lockOn ? `Early unlock: a kid can cancel a wait and keep the money in Save.` : '', 'rules-lockup');
-  // Giving
+  const lockup = rcard('lockup', 'var(--spend)', '⏳', 'Savings lockup', lockOn ? `Waits <b>${plural(s.coolingDays, 'day')}</b> to leave Save` : '<b>Off</b>', lockOn ? (s.giveFromSaveExempt !== false ? 'Giving from Save skips the wait' : 'Giving from Save waits too') : '', '', '', 'rules-lockup', 'Same for every kid. After the wait, the kid chooses to move the money or cancel and keep it in Save. Spend → Save is always instant.');
   const hidden = (s.hiddenCharities || []).length, total = (S.charities || []).length;
-  const gLines = kids.map(k => kline(k, `<b>${fmt(E.giveSplit(S, k.id).total)}</b> in Give`)).join('');
-  const giving = rcard('giving', '#d9a53a', '💛', 'Giving', s.giveOn === false ? '<b>Give jar is off</b>' : `<b>${matchText()}</b>${s.matchBps ? (s.matchCapCents ? ' · up to ' + fmt(s.matchCapCents) + ' a month' : ' · no cap') : ''}`, s.giveOn === false ? 'Kids do not see giving.' : `Kids can give to ${total - hidden} of ${total} places. Gifts wait on your Home screen under <b>Ready to donate</b>; you pay the charity yourself.`, s.giveOn === false ? '' : gLines, '', 'rules-give');
-  // Chores
+  const giving = rcard('giving', '#d9a53a', '💛', 'Giving', s.giveOn === false ? '<b>Give jar is off</b>' : `<b>${matchText()}</b>${s.matchBps ? (s.matchCapCents ? ' · up to ' + fmt(s.matchCapCents) + ' a month' : '') : ''}`, s.giveOn === false ? '' : `${total - hidden} of ${total} places shown`, '', '', 'rules-give', 'Same match for every kid. It applies to money a kid moves into Give from Spend or Save. Gifts wait on your Home screen under “Ready to donate”; you pay the charity yourself.');
   const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 100;
-  const chores = rcard('chores', '#1c5e66', '🧹', 'Chores', `New chores pay <b>${fmt(def)}</b>`, s.teamBonusOn !== false ? `Teamwork bonus: <b>+${tp}%</b> when kids share an open chore. The total is split evenly.` : 'Teamwork bonus is off.', '', s.teamBonusOn !== false ? `A ${fmt(def)} chore done together pays ${fmt(E.chorePayout({ settings: { teamBonusOn: true, teamBonusPct: tp } }, def, 2).total)} in all.` : '', 'rules-chores');
-  const featRow = (key, ic, name, desc, on) => `<div class="feat-row"><div class="feat-t"><b>${ic} ${name}</b><small>${desc}</small></div><label class="switch"><input type="checkbox" data-act="featureToggle" data-k="${key}" ${on ? 'checked' : ''} aria-label="${name}"><span class="knob"></span><span class="sw-l">${on ? 'On' : 'Off'}</span></label></div>`;
-  const features = `<section class="rc" style="--ac:#6c5ce7" data-tour="rules-features" data-g="features"><div class="rc-h"><span class="rc-ic" aria-hidden="true">🧩</span><b>Features</b></div>
-    <p class="rc-sub">Turn on what your family wants to use. Nothing is deleted when something is off, and turning it back on brings everything back.</p>
-    ${featRow('kidPhotosOn', '📷', 'Kid photos on goals', 'Kids can add a photo to a savings goal. You can always add one yourself.', S.settings.kidPhotosOn !== false)}${featRow('choresOn', '🧹', 'Chores', 'Jobs kids check off for pay, plus the family board and the shared iPad mode.', E.choresOn(S))}${featRow('giftsOn', '🎁', 'Gifts between sisters', 'Gift envelopes and sending money to a sister.', E.giftsOn(S))}</section>`;
+  const chores = rcard('chores', '#1c5e66', '🧹', 'Chores', `New chores pay <b>${fmt(def)}</b>`, s.teamBonusOn !== false ? `Team bonus +${tp}%` : 'Team bonus off', '', '', 'rules-chores', 'Kids sharing an open chore earn a teamwork bonus, split evenly.');
+  const featRow = (key, ic, name, desc, on) => `<div class="feat-row"><div class="feat-t"><b>${ic} ${name}</b>${tip(desc)}</div><label class="switch"><input type="checkbox" data-act="featureToggle" data-k="${key}" ${on ? 'checked' : ''} aria-label="${name}"><span class="knob"></span><span class="sw-l">${on ? 'On' : 'Off'}</span></label></div>`;
+  const features = `<section class="rc" id="rules-features" style="--ac:#6c5ce7" data-tour="rules-features" data-g="features"><div class="rc-h"><span class="rc-ic" aria-hidden="true">🧩</span><b>Features${tip('Turn on what your family wants. Nothing is deleted when something is off, and turning it back on brings everything back.')}</b></div>
+    ${featRow('kidPhotosOn', '📷', 'Goal photos', 'Kids can add a photo to a savings goal. You can always add one yourself.', S.settings.kidPhotosOn !== false)}${featRow('choresOn', '🧹', 'Chores', 'Jobs kids check off for pay, plus the family board and the shared iPad mode.', E.choresOn(S))}${featRow('giftsOn', '🎁', 'Sister gifts', 'Gift envelopes and sending money to a sister.', E.giftsOn(S))}</section>`;
   return allowance + interest + lockup + giving + (E.choresOn(S) ? chores : '') + features;
 }
 // ----- compact controls for the Edit sheets (v18). A hidden input holds each value, so forms still read with FormData. -----
-const fld = (label, hint, ctl, wide) => `<div class="fld${wide ? ' wide' : ''}"><label><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</label><div class="fld-c">${ctl}</div></div>`;
-const swf = (name, on, label) => `<label class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="knob"></span><span class="sw-l">${label}</span></label>`;
+const fld = (label, hint, ctl, wide) => `<div class="fld${wide ? ' wide' : ''}"><label><b>${label}${hint ? tip(hint) : ''}</b></label><div class="fld-c">${ctl}</div></div>`;
+const swf = (name, on, label) => `<label class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="knob"></span><span class="sw-l">${label === 'On' ? (on ? 'On' : 'Off') : label}</span></label>`;
 /** Stepper: kind 'money' (value in cents) or 'num' (whole number). Tap the value to type an exact amount. */
 function stepper(name, label, val, o) {
   const attrs = `data-kind="${o.kind || 'money'}" data-step="${o.step}" data-min="${o.min}" data-max="${o.max}"${o.zero ? ` data-zero="${esc(o.zero)}"` : ''}${o.unit ? ` data-unit="${esc(o.unit)}"` : ''}${o.optional ? ` data-optional="1" data-family="${o.family}"` : ''} data-label="${esc(label)}"`;
@@ -1692,10 +1789,9 @@ function initControls(scope) {
 }
 /** Plain sentence about the match for the parent's Money rules, e.g. "You add $2 for every $1 Cora gives (up to $20 a month)". */
 function matchRuleLine(bps, cap) {
-  const k = kidList()[0], kn = k ? k.name : 'your kid';
   if (!bps) return 'You are not matching donations right now.';
   const per = fmt(Math.round(bps / 100)).replace('.00', ''), ex = Math.round(500 * bps / 10000);
-  return 'You add ' + per + ' for every $1 ' + kn + ' gives' + (cap ? ' (up to ' + fmt(cap).replace('.00', '') + ' a month)' : '') + '. If ' + kn + ' gives $5, you add ' + fmt(cap ? Math.min(ex, cap) : ex).replace('.00', '') + '.';
+  return 'You add ' + per + ' for every $1 a kid gives' + (cap ? ' (up to ' + fmt(cap).replace('.00', '') + ' a month each)' : '') + '. A kid gives $5, you add ' + fmt(cap ? Math.min(ex, cap) : ex).replace('.00', '') + '.';
 }
 function matchPreview(f) {
   const p = f.querySelector('[data-matchprev]'); if (!p) return;
@@ -1710,36 +1806,33 @@ function ruleSheet(g) {
   let title, body;
   if (g === 'allowance') {
     title = '💵 Allowance';
-    body = fld('Weekly amount', 'The family amount. Everyone gets this unless you set their own below.', moneyStep('allow', 'Weekly allowance', s.allowanceCents, { step: 100, min: 0, max: 50000 }))
-      + fld('Day', 'Paid automatically.', segc('dow', E.DOWS.map((d, i) => [i, d[0], d]), s.allowanceDow, 'days'), true)
+    const per = !!s.perKidAllowance;
+    body = fld('Amount a week', 'Paid automatically every week to every kid. Each kid chooses their own Spend / Save split.', moneyStep('allow', 'Weekly allowance', s.allowanceCents, { step: 100, min: 0, max: 50000 }))
+      + fld('Day', '', segc('dow', E.DOWS.map((d, i) => [i, d[0], d]), s.allowanceDow, 'days'), true)
       + fld('Time', 'Pacific Time', `<select name="hour" class="sel-compact" aria-label="Time of day">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${(s.allowanceHour ?? 8) === h ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select>`)
-      + `<h4 class="sh-sub">A different amount for one kid</h4><p class="fine left">Leave it on “Family” to use the weekly amount above.</p>`
-      + kids.map(k => fld(`${k.emoji} ${esc(k.name)}`, '', moneyStep('ka_' + k.id, esc(k.name) + "'s allowance", Number.isInteger((s.kidAllowance || {})[k.id]) ? s.kidAllowance[k.id] : null, { step: 100, min: 0, max: 50000, optional: true, family: s.allowanceCents }))).join('')
-      + `<p class="fine left">${kids.map(k => esc(k.name) + ' saves ' + k.savePct + '%').join(' · ')} — each kid picks their own Spend / Save split.</p>`;
+      + fld('Different allowance per kid', 'Off means everyone gets the amount above. Turn on to set each kid’s own amount.', swf('perKid', per, 'On'))
+      + `<div class="perkid-list"${per ? '' : ' hidden'}>` + kids.map(k => { const own = (s.kidAllowance || {})[k.id]; return fld(`${k.emoji} ${esc(k.name)}`, '', moneyStep('ka_' + k.id, esc(k.name) + "'s allowance", Number.isInteger(own) ? own : s.allowanceCents, { step: 100, min: 0, max: 50000 })); }).join('') + '</div>';
   } else if (g === 'interest') {
     title = '🌱 Interest';
-    const v = { teaserOn: s.teaserOn !== false, teaser: s.saveTeaserBps, after: s.saveAfterBps, spend: s.spendAprBps };
-    body = fld('Save interest', 'The regular rate, as a yearly rate. Paid monthly.', rateCtl('after', 'Save interest', E.yearlyBps(s.saveAfterBps) / 100, { max: 60, stops: [0, 2, 5, 10, 12, 24, 60] }), true)
+    body = fld('Save interest', 'A yearly rate, paid monthly. Same for every kid.', rateCtl('after', 'Save interest', E.yearlyBps(s.saveAfterBps) / 100, { max: 60, stops: [0, 2, 5, 10, 12, 24, 60] }), true)
       + fld('Spend interest', 'A yearly rate, paid monthly.', rateCtl('spend', 'Spend interest', s.spendAprBps / 100, { max: 30, stops: [0, 1, 2, 5, 10, 20, 30] }), true)
-      + `<h4 class="sh-sub">⭐ Super interest</h4>` + fld('Super interest', 'A higher Save rate to get kids started.', swf('teaserOn', v.teaserOn, 'On'))
-      + fld('Super rate', 'A monthly rate (not yearly). Used until a kid reaches the limit below.', rateCtl('teaser', 'Super interest rate', s.saveTeaserBps / 100, { max: 10, stops: [0, 1, 2, 3, 5, 10], unit: 'a month' }), true)
-      + fld('Ends after a kid earns', 'Total Save interest earned. Then the regular rate.', moneyStep('cap', 'Super interest limit', s.teaserCapCents, { step: 5000, min: 0, max: 10000000 }))
-      + `<p class="rule-preview" id="rules-preview">${rulesPreviewText(v)}</p><p class="fine left">Save and Spend rates are yearly: the bank pays one twelfth each month, rounded to the nearest hundredth of a percent a month. Super interest is the exception: it is a monthly rate.</p>`;
+      + `<h4 class="sh-sub">⭐ Super interest</h4>` + fld('Super interest', 'A higher Save rate to get kids started.', swf('teaserOn', s.teaserOn !== false, 'On'))
+      + fld('Super rate', 'A monthly rate (not yearly), used until the limit below.', rateCtl('teaser', 'Super interest rate', s.saveTeaserBps / 100, { max: 10, stops: [0, 1, 2, 3, 5, 10], unit: 'a month' }), true)
+      + fld('Limit', 'Total Save interest a kid earns at the super rate. Then the regular rate.', moneyStep('cap', 'Super interest limit', s.teaserCapCents, { step: 5000, min: 0, max: 10000000 }));
   } else if (g === 'lockup') {
     title = '⏳ Savings lockup';
-    body = fld('Lockup', 'Money leaving Save for Spend has to wait, then the kid decides.', swf('lockupOn', s.lockupOn !== false, 'On'))
-      + fld('How long', '0 to 90 days.', stepper('cool', 'Lockup days', s.coolingDays, { kind: 'num', step: 1, min: 0, max: 90, unit: 'days', presets: [7, 14, 30] }))
-      + fld('Giving skips the wait', 'Kids can give from Save with no wait.', swf('exempt', s.giveFromSaveExempt !== false, 'On'))
-      + '<p class="fine left">Early unlock: a kid can cancel a wait at any time and the money stays in Save.</p>';
+    body = fld('Lockup', 'Money leaving Save for Spend has to wait, then the kid decides. Same for every kid.', swf('lockupOn', s.lockupOn !== false, 'On'))
+      + fld('Days', '0 to 90 days. A kid can cancel a wait and keep the money in Save.', stepper('cool', 'Lockup days', s.coolingDays, { kind: 'num', step: 1, min: 0, max: 90, unit: 'days', presets: [7, 14, 30] }))
+      + fld('Giving skips the wait', 'Kids can give from Save with no wait.', swf('exempt', s.giveFromSaveExempt !== false, 'On'));
   } else if (g === 'giving') {
     title = '💛 Giving';
     const chRows = (S.charities || []).map(c => `<label class="check"><input type="checkbox" name="ch_${esc(c.id)}" ${(s.hiddenCharities || []).includes(c.id) ? '' : 'checked'}> ${c.emoji} ${esc(c.name)}</label>`).join('');
     body = fld('Give jar', 'Turn it off to hide giving from kids.', swf('giveOn', s.giveOn !== false, 'On'))
-      + fld('Match', 'What you add when a kid gives their own money.', segc('match', [[0, 'Off'], [5000, '50%'], [10000, '1:1'], [20000, '2:1'], [30000, '3:1'], ['custom', 'Custom']], [0, 5000, 10000, 20000, 30000].includes(s.matchBps) ? s.matchBps : 'custom'), true)
+      + fld('Match', 'What you add when a kid gives their own money. Same for every kid.', segc('match', [[0, 'Off'], [5000, '50%'], [10000, '1:1'], [20000, '2:1'], [30000, '3:1'], ['custom', 'Custom']], [0, 5000, 10000, 20000, 30000].includes(s.matchBps) ? s.matchBps : 'custom'), true)
       + `<div class="match-custom"${[0, 5000, 10000, 20000, 30000].includes(s.matchBps) ? ' hidden' : ''}>` + fld('Custom match', '0% to 500%, in steps of 25%.', stepper('mcustom', 'Custom match percent', Math.round((s.matchBps || 10000) / 100), { kind: 'num', step: 25, min: 0, max: 500, unit: '%' })) + '</div>'
-      + fld('Match limit', 'Per kid, per month.', moneyStep('mcap', 'Match limit per month', s.matchCapCents || 0, { step: 500, min: 0, max: 1000000, zero: 'No cap' }))
+      + fld('Monthly limit', 'The most you add per kid each month.', moneyStep('mcap', 'Match limit per month', s.matchCapCents || 0, { step: 500, min: 0, max: 1000000, zero: 'No cap' }))
       + `<p class="info match-preview" data-matchprev aria-live="polite">${esc(matchRuleLine(s.matchBps || 0, s.matchCapCents || 0))}</p>`
-      + `<h4 class="sh-sub">Places kids can give</h4><p class="fine left">Uncheck one to hide it from kids. Add your own under “Places to give”.</p><div class="check-list">${chRows}</div>`;
+      + `<h4 class="sh-sub">Places kids can give${tip('Uncheck one to hide it from kids. Add your own under “Places to give”.')}</h4><div class="check-list">${chRows}</div>`;
   } else {
     title = '🧹 Chores';
     const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 100;
@@ -1747,16 +1840,20 @@ function ruleSheet(g) {
       + fld('Teamwork bonus', 'Extra pay when kids do an open chore together. The total is split evenly.', swf('teamOn', s.teamBonusOn !== false, 'On'))
       + fld('Bonus size', 'A percent of the chore amount.', segc('teamPct', [0, 25, 50, 75, 100].concat([0, 25, 50, 75, 100].includes(tp) ? [] : [tp]).sort((a, b) => a - b).map(v => [v, v + '%']), tp), true);
   }
-  sheet(`<div class="sheet-h"><b>${title}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><form data-form="ruleGroup" class="form rules-form sheet-form"><input type="hidden" name="g" value="${g}">${body}<p class="form-err" role="alert"></p><p class="fine left">Changes start now and never rewrite anyone's history.</p><div class="actions"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="closeSheet">Cancel</button></div></form>`);
+  sheet(`<div class="sheet-h"><b>${title}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><form data-form="ruleGroup" class="form rules-form sheet-form"><input type="hidden" name="g" value="${g}">${body}<p class="form-err" role="alert"></p><div class="actions"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="closeSheet">Cancel</button></div></form>`);
   initControls($('#sheet-root'));
 }
 function readRules(fd) {
   const g = fd.get('g');
   const num = (n, f, label) => { const v = f(String(fd.get(n) || '').trim()); if (v === null) throw new Error('Check “' + label + '” — use a plain number like 5 or 0.8'); return v; };
   if (g === 'allowance') {
-    const kidAllowance = {};
-    for (const k of kidList()) { const raw = String(fd.get('ka_' + k.id) || '').trim(); if (raw !== '') { const c = E.parseCents(raw); if (c === null) throw new Error('Check ' + k.name + '’s allowance.'); kidAllowance[k.id] = c; } }
-    return { allowanceCents: num('allow', E.parseCents, 'Weekly amount'), allowanceDow: +fd.get('dow'), allowanceHour: +fd.get('hour'), kidAllowance };
+    const out = { allowanceCents: num('allow', E.parseCents, 'Weekly amount'), allowanceDow: +fd.get('dow'), allowanceHour: +fd.get('hour'), perKidAllowance: fd.get('perKid') === 'on' };
+    if (out.perKidAllowance) {
+      const kidAllowance = {};
+      for (const k of kidList()) { const c = E.parseCents(String(fd.get('ka_' + k.id) || '').trim()); if (c === null) throw new Error('Check ' + k.name + '’s allowance.'); kidAllowance[k.id] = c; }
+      out.kidAllowance = kidAllowance;
+    }
+    return out;
   }
   if (g === 'interest') return { spendAprBps: num('spend', E.parseBps, 'Spend interest'), saveAfterBps: E.monthlyBpsFromYearly(num('after', E.parseBps, 'Save interest')), saveTeaserBps: num('teaser', E.parseBps, 'Super rate'), teaserCapCents: num('cap', E.parseCents, 'Ends after'), teaserOn: fd.get('teaserOn') === 'on' };
   if (g === 'lockup') {
@@ -1794,15 +1891,45 @@ function pSettings() {
     <p class="muted">Kids see a short description and what a gift can do. Official sites are linked for parents. Choose which ones kids can see under Giving above.</p>
     <ul class="charity-admin">${(S.charities || []).map(c => { const ch = E.enrichCharity(c) || c; return `<li class="env-card"><div class="m-top"><b>${ch.emoji} ${esc(ch.name)}</b><span><button class="link" data-act="editCharity" data-id="${esc(ch.id)}">Edit</button> <button class="link" data-act="delCharity" data-id="${esc(ch.id)}">Remove</button></span></div><small>${ch.cause ? esc(ch.cause) + ' · ' : ''}${esc(ch.blurb)}${ch.url ? ` · <a href="${esc(ch.url)}" target="_blank" rel="noopener">${esc((() => { try { return new URL(ch.url).host.replace(/^www\./,''); } catch (e) { return 'Official site'; } })())}</a>` : ''}</small></li>`; }).join('')}</ul>
   </section>`;
-  return `<section class="set-intro"><h2 class="h2 first">Money rules</h2><p class="muted">How your family bank works, in plain words. Tap Edit on a card to change it.</p></section>
+  return `${rulesTabs()}<section class="set-intro"><h2 class="h2 first">Money rules${tip('The same for every kid. Tap Edit on a card to change it. Changes apply going forward and never rewrite history.')}</h2></section>
   <div class="rc-grid" data-tour="rules">${rulesCards()}</div>
   ${places}
   <h2 class="h2">Family &amp; devices</h2>
   <div class="set-stack">${devices}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>
   <h2 class="h2">Look &amp; help</h2>
   <div class="set-stack">${themeBlockCard()}${tourCard()}
-  <section class="card"><b>How the rules work</b><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Save and Spend rates are a percent <b>a year</b>; the bank pays one twelfth of it each month. Super interest is the exception: a percent <b>a month</b>.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: ${moRate(s.saveTeaserBps)} (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li>${E.giftsOn(S) ? '<li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li>' : ''}<li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></section>
+  <details class="card how-rules"><summary><b>How the rules work</b></summary><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Save and Spend rates are a percent <b>a year</b>; the bank pays one twelfth of it each month. Super interest is the exception: a percent <b>a month</b>.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: ${moRate(s.saveTeaserBps)} (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li>${E.giftsOn(S) ? '<li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li>' : ''}<li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></details>
   <p class="legal-links in-set"><a href="privacy.html">Privacy</a><span aria-hidden="true">·</span><a href="terms.html">Terms</a><span aria-hidden="true">·</span><span>Centsible Kids v${APP_VERSION}</span></p></div>`;
+}
+
+// ---------- tooltips + sticky Money-rules tabs ----------
+function tipFit(t) {
+  const tt = t.querySelector('.tip-t'); if (!tt) return;
+  tt.style.left = '0px'; tt.style.right = 'auto';
+  const r = tt.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+  if (r.right > vw - 10) tt.style.left = (-(r.right - (vw - 10))) + 'px';
+  if (r.left < 10) tt.style.left = (parseFloat(tt.style.left) + (10 - r.left)) + 'px';
+}
+document.addEventListener('click', e => { if (!(e.target.closest && e.target.closest('.tip'))) document.querySelectorAll('.tip.open').forEach(x => { x.classList.remove('open'); const b = x.querySelector('.tip-b'); if (b) b.setAttribute('aria-expanded', 'false'); }); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.tip.open').forEach(x => x.classList.remove('open')); });
+document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('.tip'); if (t && matchMedia('(hover:hover)').matches) tipFit(t); });
+let ruleObs = null, ruleTabHold = 0;
+function setRuleTab(id) {
+  document.querySelectorAll('.rtab').forEach(b => { const on = b.dataset.t === id; b.classList.toggle('on', on); if (on) { b.setAttribute('aria-current', 'true'); const bar = b.parentElement; if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: b.offsetLeft - 16, behavior: 'smooth' }); } else b.removeAttribute('aria-current'); });
+}
+function initRuleTabs() {
+  if (ruleObs) { ruleObs.disconnect(); ruleObs = null; }
+  const secs = document.querySelectorAll('.rc[data-g]'); if (!secs.length || !document.querySelector('.rtabs') || typeof IntersectionObserver === 'undefined') return;
+  const live = new Set();
+  ruleObs = new IntersectionObserver(entries => {
+    entries.forEach(x => { if (x.isIntersecting) live.add(x.target); else live.delete(x.target); });
+    if (Date.now() < ruleTabHold || !live.size) return;
+    const order = [...document.querySelectorAll('.rc[data-g]')];
+    const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 6;
+    const cur = atEnd ? order[order.length - 1] : order.find(x => live.has(x));
+    if (cur) setRuleTab(cur.dataset.g);
+  }, { rootMargin: '-64px 0px -62% 0px', threshold: 0 });
+  secs.forEach(x => ruleObs.observe(x));
 }
 
 // ---------- sheets ----------
@@ -1825,7 +1952,7 @@ function summarize(ev) {
 function deviceMenu() {
   sheet(`<div class="sheet-h"><b>📱 This device</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
   <p>${deviceLine()}</p>
-  <p class="today">Status: <b>${({ ok: '✓ Synced', syncing: '⟳ Syncing…', offline: '⚠️ Offline — will retry' })[syncState]}</b></p>
+  ${syncState === 'offline' ? '<p class="today warn-line">Offline. Changes will sync when the connection is back.</p>' : ''}
   <div class="actions"><button class="btn primary" data-act="refreshNow">⟳ Refresh now</button><button class="btn" data-act="useDemo">🧪 Try the demo</button></div>
   <button class="btn danger wide" data-act="forgetAsk">Forget this device</button>`);
 }
@@ -1883,7 +2010,7 @@ function setSync(st) {
   const gear = document.getElementById('gear');
   if (gear) { gear.classList.toggle('warn', fail); gear.setAttribute('aria-label', fail ? 'Settings — can’t sync' : 'Settings'); }
   const err = document.getElementById('sync-err');
-  if (err) { err.hidden = !fail; err.textContent = fail ? 'Can’t sync' : ''; }
+  if (err) { err.hidden = !fail; err.textContent = fail ? 'Offline · changes will sync' : ''; }
 }
 const newReqId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
 async function apiCall(action, extra = {}) {
@@ -2315,6 +2442,19 @@ const A = {
       <p class="form-err" role="alert"></p><p class="fine">${esc(M.blurb(kidWho()))}.</p><button class="btn primary wide" type="submit">${m === 'buy' ? 'Ask ' + esc(kidWho()) + ' to buy it' : 'Take out cash'}</button></form>`); return true;
   },
   ruleEdit(el) { ruleSheet(el.dataset.g); return true; },
+  insSet(el) { const st = insState(), g = el.dataset.g, v = el.dataset.v; st[g] = v; if (g === 'kid' && v !== 'all') st.view = 'jars'; if (g === 'kid' && v === 'all') st.view = 'kids'; },
+  tipToggle(el) {
+    const t = el.closest('.tip'), open = !t.classList.contains('open');
+    document.querySelectorAll('.tip.open').forEach(x => { x.classList.remove('open'); const b = x.querySelector('.tip-b'); if (b) b.setAttribute('aria-expanded', 'false'); });
+    if (open) { t.classList.add('open'); el.setAttribute('aria-expanded', 'true'); tipFit(t); }
+    return true;
+  },
+  ruleTab(el) {
+    const sec = document.getElementById('rules-' + el.dataset.t); if (!sec) return true;
+    const rm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    sec.scrollIntoView({ behavior: rm ? 'auto' : 'smooth', block: 'start' });
+    setRuleTab(el.dataset.t); ruleTabHold = Date.now() + 900; return true;
+  },
   stpInc(el) { const r = stpRoot(el); const v = r.dataset.val; stpSet(r, v === '' ? +r.dataset.family + +r.dataset.step : +v + +r.dataset.step); return true; },
   stpDec(el) { const r = stpRoot(el); const v = r.dataset.val; stpSet(r, v === '' ? Math.max(0, +r.dataset.family - +r.dataset.step) : +v - +r.dataset.step); return true; },
   stpSet(el) { stpSet(stpRoot(el), +el.dataset.v); return true; },
@@ -2796,7 +2936,7 @@ function syncDemoBanner() {
   document.body.classList.add('demo-on');
 }
 function render() {
-  syncFeatures(); syncDemoBanner();
+  syncFeatures(); syncDemoBanner(); if (ui.screen === 'parent' && ui.ptab === 'settings') setTimeout(initRuleTabs, 0);
   if (ui.ptab === 'chores' && !E.choresOn(S)) ui.ptab = 'overview';
   if (ui.screen === 'board' && !E.choresOn(S)) { ui.screen = 'home'; ui.boardMode = false; ui.board = null; }
   applyEmojiOverrides();
@@ -2832,7 +2972,7 @@ document.addEventListener('input', e => {
   { const mf = e.target && e.target.closest && e.target.closest('form[data-form="pMove"]'); if (mf) { mmRefresh(mf); return; } }
   const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]');
   if (e.target && e.target.matches && e.target.matches('.rate-rng')) { ratePaint(e.target.closest('.rate'), +e.target.value); return; }
-  if (rf) { matchPreview(rf); updateRulesPreview(rf); return; }
+  if (rf) { matchPreview(rf); updateRulesPreview(rf); const pl = rf.querySelector('.perkid-list'), sw = rf.querySelector('input[name=perKid]'); if (pl && sw) pl.hidden = !sw.checked; rf.querySelectorAll('.switch input[type=checkbox]').forEach(c => { const l = c.parentElement.querySelector('.sw-l'); if (l) l.textContent = c.checked ? 'On' : 'Off'; }); return; }
   const el = e.target.closest('[data-act=projSave]'); if (!el) return;
   try { A.projSave(el); } catch (err) { toast(err.message, true); }
 });

@@ -98,7 +98,7 @@ export const enrichCharity = (c) => {
 };
 export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 200, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
   // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
-  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 100 });
+  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, perKidAllowance: false, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 100 });
 
 export function newState(today) {
   return {
@@ -125,7 +125,7 @@ export const kidName = (s, kid) => (s.kids[kid] && s.kids[kid].name) || kid;
 export const interestEarned = (s, kid, bucket) => s.txs.reduce((a, t) => a + (t.kid === kid && t.cat === 'interest' && (!bucket || t.bucket === bucket) ? t.cents : 0), 0);
 export const teaserActive = (s, kid) => s.settings.teaserOn !== false && interestEarned(s, kid, 'save') < s.settings.teaserCapCents;
 export const saveRateBps = (s, kid) => (teaserActive(s, kid) ? s.settings.saveTeaserBps : s.settings.saveAfterBps);
-export const allowanceFor = (s, kid) => { const m = s.settings.kidAllowance || {}; return Number.isInteger(m[kid]) ? m[kid] : s.settings.allowanceCents; };
+export const allowanceFor = (s, kid) => { const m = s.settings.perKidAllowance ? (s.settings.kidAllowance || {}) : {}; return Number.isInteger(m[kid]) ? m[kid] : s.settings.allowanceCents; };
 export const lockupDays = s => (s.settings.lockupOn === false ? 0 : s.settings.coolingDays);
 export const visibleCharities = s => (s.charities || []).filter(c => !(s.settings.hiddenCharities || []).includes(c.id));
 export const spendInterestFor = (s, bal) => roundDiv(Math.max(0, bal) * s.settings.spendAprBps, 120000); // APR/12
@@ -297,7 +297,7 @@ export function validateSettings(n, kids) {
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     if (!Number.isInteger(n[k]) || n[k] < lo || n[k] > hi) err('Check “' + k + '”: it should be a whole number from ' + lo + ' to ' + hi + '.');
   }
-  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals', 'teamBonusOn', 'choresOn', 'giftsOn', 'kidPhotosOn']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
+  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals', 'teamBonusOn', 'choresOn', 'giftsOn', 'kidPhotosOn', 'perKidAllowance']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
   const ka = n.kidAllowance;
   if (!ka || typeof ka !== 'object' || Array.isArray(ka)) err('Per-kid allowance must be a list.');
   for (const [kid, c] of Object.entries(ka)) {
