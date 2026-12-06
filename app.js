@@ -111,7 +111,7 @@ function lockNow(msg) {
   const t = sess.token; apiCall('logout', { token: t }).catch(() => {});
   sess = null; setJSON(SESSION_KEY, null); ui.identities = null; ui.parent = null; ui.pKid = null; ui.pMoney = null; ui.tour = null;
   try { S = profileState(profiles); } catch (e) {}
-  closeSheet(); ui.screen = remOk() ? 'parentCode' : 'home'; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null;
+  closeSheet(); ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null;
   if (msg) toast(msg); render();
 }
 function checkAutoLock() { if (remOk() && sess && sess.role === 'parent' && parentIdleMs() > autoLockMin() * 60000) lockNow('Locked after a break 🔒'); }
@@ -333,8 +333,8 @@ function projLine(series, marks) {
 function viewHome() {
   const kids = kidList().map(k => `<button class="kid-pick" data-act="pickKid" data-k="${k.id}" style="--c:${k.color}">${avatar(k, 'xl')}<b>${k.name}</b><small>Tap to open my bank</small></button>`).join('');
   return `<main class="home"><header class="brand"><div class="logo ck" role="img" aria-label="Centsible Kids">CK</div><h1>${BRAND}</h1><p>A family bank just for you</p></header>
-  <h2 class="ask">Who's banking today?</h2><div class="kid-picks">${kids}</div>
-  <button class="grownups" data-act="parentLogin">🔒 Parents</button>
+  <h2 class="ask">${isReal() ? 'Who’s using Centsible?' : 'Who’s banking today?'}</h2>${isReal() ? whoGrid(false, true) : `<div class="kid-picks">${kids}</div>
+  <button class="grownups" data-act="parentLogin">🔒 Parents</button>`}
   ${E.choresOn(S) ? '<button class="grownups" data-act="openBoard">Family board</button>' : ''}
   ${isReal() ? (kidList().length ? '' : `<p class="info">${profiles ? 'No kids yet — a parent can add them after signing in.' : 'Connecting to your family bank…'}</p>`) + '<p class="fine">Our family bank · money is tracked by Mom and Dad, not a real bank.</p>'
     : `<aside class="hint"><b>Demo hint</b><span>Cora PIN <code>1111</code> · Amelia PIN <code>2222</code> · Parent passcode <code>0000</code></span></aside>
@@ -511,7 +511,7 @@ function viewPin() {
   return `<main class="pin"><button class="back" data-act="home">‹ Back</button>${avatar(k, 'xl')}<h2>Hi ${k.name}!</h2><p class="sub">Type your secret 4-number PIN</p>${keypad()}${isReal() ? '' : `<p class="fine">Demo PIN for ${k.name}: <code>${k.pin}</code></p>`}</main>`;
 }
 function viewParentCode() {
-  if (isReal() && remOk()) { const n = pinExpected(); return `<main class="pin unlock"><button class="back" data-act="home">‹ I’m a kid</button><div class="avatar xl" style="--c:#1c5e66">🔒</div><h2>Welcome back, ${esc(rem.name || 'there')}</h2><p class="sub">${n ? `Type your ${n}-number PIN` : 'Type your PIN (4 to 6 numbers), then OK'}</p>${keypad()}<div class="unlock-links"><button type="button" class="link" data-act="useGoogle">Use Google instead</button><button type="button" class="link" data-act="notYou">Not you? Sign out</button></div></main>`; }
+  if (isReal() && remOk()) { const n = pinExpected(); return `<main class="pin unlock"><button class="back" data-act="home">‹ Who’s using Centsible?</button><div class="avatar xl" style="--c:#1c5e66">🔒</div><h2>Welcome back, ${esc(rem.name || 'there')}</h2><p class="sub">${n ? `Type your ${n}-number PIN` : 'Type your PIN (4 to 6 numbers), then OK'}</p>${keypad()}<div class="unlock-links"><button type="button" class="link" data-act="useGoogle">Use Google instead</button><button type="button" class="link" data-act="notYou">Not you? Sign out</button></div></main>`; }
   if (isReal()) { const p = ui.parentPick || {}; const n = pinExpected(); const sub = n ? `Type your ${n}-number passcode` : 'Type your passcode (6 or more numbers), then OK'; return `<main class="pin"><button class="back" data-act="home">‹ Back</button><div class="avatar xl" style="--c:#1c5e66">${p.emoji || '🔒'}</div><h2>Hi ${esc(p.name)}</h2><p class="sub">${sub}</p>${keypad()}</main>`; }
   return `<main class="pin"><button class="back" data-act="home">‹ Back</button><div class="avatar xl" style="--c:#1c5e66">🔒</div><h2>Parents only</h2><p class="sub">Enter the parent passcode</p>${keypad()}<p class="fine">Demo passcode: <code>${S.parentCode}</code></p></main>`;
 }
@@ -618,6 +618,19 @@ function goalSheet(g) {
     <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">${editing ? 'Save picture' : 'Add goal'}</button></form>`);
   const f = document.getElementById('gp-form'); gpGrid(f); gpPreview(f);
 }
+/** Netflix-style profile picker. Kids always type their own PIN; a parent's tile asks for the parent PIN (or Google). */
+const profileParents = () => (profiles && profiles.parents && profiles.parents.length ? profiles.parents : (S && S.parents) || []);
+function whoGrid(inSheet, withParents) {
+  const cur = inSheet && ui.screen === 'kid' ? ui.kid : null;
+  const kids = kidList().map(k => `<button class="kid-pick${k.id === cur ? ' current' : ''}" data-act="${inSheet ? 'pickWho' : 'pickKid'}" data-k="${esc(k.id)}" style="--c:${k.color}">${avatar(k, 'xl')}<b>${esc(k.name)}</b><small>${k.id === cur ? 'You’re here' : 'Type your PIN'}</small></button>`).join('');
+  const ps = withParents ? profileParents().map(p => `<button class="kid-pick parent-pick" data-act="pickWhoParent" data-p="${esc(p.id)}" style="--c:#1c5e66"><span class="avatar xl" style="--c:#1c5e66">${esc(p.emoji || '🙂')}</span><b>${esc(p.kidName || p.name)}</b><small>🔒 ${isReal() && remOk() && (!rem.parent || rem.parent === p.id) ? 'Parent PIN' : 'Parent sign-in'}</small></button>`).join('') : '';
+  return `<div class="kid-picks who-grid">${kids}${ps}</div>`;
+}
+function switchUserSheet() {
+  const fromKid = ui.screen === 'kid' || (sess && sess.role === 'kid');
+  sheet(`<div class="sheet-h"><b>${fromKid ? 'Who’s using Centsible?' : 'Hand to a kid'}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+    <p class="muted">${fromKid ? 'Tap your name. Everyone types their own PIN.' : 'Pick a kid. They type their own PIN. To come back, tap your name and type your PIN — you never need to sign out.'}</p>${whoGrid(true, fromKid)}`);
+}
 function rememberSheet() {
   const has = !!(S.parentPin && S.parentPin.set);
   sheet(`<div class="sheet-h"><b>🔒 Stay signed in here?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
@@ -634,7 +647,7 @@ function parentSecurityCard() {
     <button type="button" class="set-row" data-act="lockNowBtn"><span class="set-ic" aria-hidden="true">🔒</span><b>Lock now</b><span class="chev" aria-hidden="true">›</span></button></div>
     <label class="mt">Lock after being away</label><div class="chips" role="radiogroup" aria-label="Lock after">${AUTOLOCK_CHOICES.map(m => `<button type="button" class="chip-btn${m === autoLockMin() ? ' on' : ''}" data-act="setAutoLock" data-m="${m}" role="radio" aria-checked="${m === autoLockMin()}">${m === 60 ? '1 hour' : m + ' min'}</button>`).join('')}</div>`
     : `<p class="muted">Sign-in is needed each visit. Remember this device to open with just a PIN.</p><button class="btn primary wide" data-act="rememberNow">Remember this device</button>`}
-    <div class="set-list"><button type="button" class="set-row" data-act="pDevList"><span class="set-ic" aria-hidden="true">📱</span><b>Devices signed in</b><span class="chev" aria-hidden="true">›</span></button></div></section>`;
+    <div class="set-list"><button type="button" class="set-row" data-act="pDevList"><span class="set-ic" aria-hidden="true">📱</span><b>Devices signed in</b><span class="chev" aria-hidden="true">›</span></button><button type="button" class="set-row" data-act="signOutDeviceAsk"><span class="set-ic" aria-hidden="true">🚪</span><b>Sign out of this device</b><span class="chev" aria-hidden="true">›</span></button></div></section>`;
 }
 function changeParentPinSheet() {
   sheet(`<div class="sheet-h"><b>🔑 Change my PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
@@ -678,7 +691,7 @@ function noticesBanner() {
 }
 function kidShell(inner) {
   const k = S.kids[ui.kid];
-  return `<div class="shell kid" style="--c:${k.color}"><header class="top"><button class="avatar-btn" data-act="pickEmoji" aria-label="Change my picture">${avatar(k)}</button><div><b>Hi ${k.name}!</b><small>${fmtDayLong(S.today)}</small></div><button class="pill tour-btn" data-act="startTour" data-id="kid" aria-label="Take the tour">❓</button><button class="pill" data-act="kidSettings" aria-label="Settings">⚙️</button><button class="pill" data-act="home">${ui.boardMode || kitchenOn() ? 'Done' : 'Log out'}</button></header>
+  return `<div class="shell kid" style="--c:${k.color}"><header class="top"><button class="who-btn" data-act="switchUser" data-tour="k-who" aria-label="${esc(k.name)}. Switch user">${avatar(k)}<b>${esc(k.name)} <span aria-hidden="true">▾</span></b></button><div class="top-date"><small>${fmtDayLong(S.today)}</small></div><button class="pill tour-btn" data-act="startTour" data-id="kid" aria-label="Take the tour">❓</button><button class="pill" data-act="kidSettings" aria-label="Settings">⚙️</button><button class="pill" data-act="${ui.boardMode || kitchenOn() ? 'home' : 'switchUser'}">${ui.boardMode || kitchenOn() ? 'Done' : 'Switch user'}</button></header>
   <div class="content">${inner}</div>
   ${kidTabs(k)}</div>`;
 }
@@ -962,7 +975,7 @@ function parentShell(inner) {
     style = ` style="--c:${peekKid.color}"`;
     tabs = kidTabs(peekKid);
   } else {
-    head = `<span class="avatar" style="--c:#1c5e66">${ui.parent.emoji}</span><div><b>Hi ${esc(ui.parent.name)}!</b></div><button class="pill switch-kids" data-act="home">Switch to kids</button><small class="parent-date">${day}</small>`;
+    head = `<span class="avatar" style="--c:#1c5e66">${ui.parent.emoji}</span><div><b>Hi ${esc(ui.parent.name)}!</b></div><button class="pill switch-kids" data-act="switchUser">Kid view</button><small class="parent-date">${day}</small>`;
   }
   return `<div class="shell parent${onSet ? ' on-settings' : ''}${peekKid ? (ui.pPreview ? ' peek' : ' padmin') : ''}"${style}><header class="top parent-top">${head}</header>
   <div class="content">${inner}</div>${tabs}</div>`;
@@ -1179,6 +1192,7 @@ const TOUR_KEY = 'piggy-bank-tour-v1';
 const PARENT_STEPS = [
   { ptab: 'overview', title: 'Welcome to your family bank 👋', text: "A quick tour of where things are. It takes about a minute, and you can replay it any time in Settings." },
   { sel: '.parent-total', ptab: 'overview', title: "Everyone's money", text: "The total across all your kids. Tap a kid below to open their Spend, Save and Give jars, history and goals.", when: () => kidList().length },
+  { sel: '.switch-kids', ptab: 'overview', title: 'Kid view', text: "Hand the device to a kid. They pick their name and type their own PIN. To come back, tap your name on the “Who’s using Centsible?” screen and type your PIN. You never have to sign out.", when: () => kidList().length },
   { sel: '.kidcards .pkid', ptab: 'overview', title: 'Each kid', text: "💸 Spend is for now, 🌱 Save grows with interest, 💛 Give is for helping others.", when: () => kidList().length },
   { sel: '.parent-acts-card', ptab: 'overview', title: 'Adding money', get text() { return 'Deposit extra money' + (E.choresOn(S) ? ', log chores' : '') + (E.giftsOn(S) ? ', or add a gift envelope' : '') + ". “Withdraw” logs money you take out for a store or Apple Cash, and Add to Give fills a kid's Give jar."; }, when: () => kidList().length },
   { sel: '[data-tour=cash]', ptab: 'overview', title: 'Cash to hand over', text: "When a kid takes cash out of Spend it leaves their balance right away, like an ATM. It shows up here. Give them the cash and tap Handed over. When a kid asks you to buy something, it shows under Things to buy; tap Bought it when you have. Tap an item for details, or to undo it. To move a kid's money between jars, open their page and tap Move money.", when: () => E.cashToHandOver(S).length },
@@ -1195,6 +1209,7 @@ const PARENT_STEPS = [
 ];
 const KID_STEPS = [
   { tab: 'home', title: 'Welcome to Centsible Kids 👋', text: "Let's take a quick look at how it works. It's easy!" },
+  { sel: '[data-tour=k-who]', tab: 'home', title: 'Who’s using this?', text: "Tap your name any time to switch to a brother, sister or a parent. Everyone types their own PIN, so your money stays yours." },
   { sel: '[data-tour=k-total]', tab: 'home', title: 'All my money', text: "This is all of your money added up." },
   { sel: '[data-tour=k-spend]', tab: 'home', title: '💸 Spend', get text() { return "Spend is for things you want right now, like a toy or a treat. Tap “Take out money” to get cash, or ask " + kidWho() + " to buy something for you."; } },
   { sel: '[data-tour=k-save]', tab: 'home', title: '🌱 Save', text: "Save is for later. Money in here grows all by itself!" },
@@ -1901,7 +1916,7 @@ async function act(name, args) {
 }
 function handleErr(err) {
   const code = err && err.code;
-  if (code === 'session' && isReal()) { const wasParent = sess && sess.role === 'parent'; sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); ui.screen = wasParent && remOk() ? 'parentCode' : 'home'; ui.pin = ''; ui.pinErr = ''; ui.kid = null; ui.parent = null; closeSheet(); toast(wasParent && remOk() ? 'Locked 🔒 Type your PIN to open it again.' : 'Please sign in again 🔒', true); return; }
+  if (code === 'session' && isReal()) { const wasParent = sess && sess.role === 'parent'; sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; ui.kid = null; ui.parent = null; closeSheet(); toast(wasParent && remOk() ? 'Locked 🔒 Tap your name and type your PIN.' : 'Please sign in again 🔒', true); return; }
   if (code === 'device' && isReal()) { forgetDevice(); closeSheet(); toast('This device was removed from the family bank. A parent can set it up again.', true); return; }
   toast((err && err.message) || 'Something went wrong', true);
 }
@@ -2424,6 +2439,17 @@ const A = {
   fill(el) { const i = el.closest('form').querySelector('input[name=amt]'); i.value = el.dataset.v; i.focus(); i.dispatchEvent(new Event('input', { bubbles: true })); return true; },
   demoMenu() { return settingsMenu(); },
   settingsMenu() { return settingsMenu(); },
+  switchUser() { switchUserSheet(); return true; },
+  pickWho(el) { closeSheet(); A.home(); A.pickKid(el); },
+  pickWhoParent(el) {
+    closeSheet();
+    if (!isReal()) return A.parentLogin();
+    if (sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); ui.identities = null; try { S = profileState(profiles); } catch (e) {} }
+    ui.kid = null; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null;
+    ui.screen = remOk() && (!rem.parent || rem.parent === el.dataset.p) ? 'parentCode' : 'parentSignIn';
+  },
+  signOutDeviceAsk() { sheet(`<div class="sheet-h"><b>Sign out of this device?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p>You will need Google to open parent mode here again. Kids can still pick their name and use their PINs on this device.</p><div class="actions"><button class="btn danger" data-act="signOutDevice">Sign out of this device</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
+  signOutDevice() { const t = rem && rem.token; if (t) apiCall('forgetRemembered', { args: { rememberToken: t } }).catch(() => {}); clearRemember(); if (sess) apiCall('logout', { token: sess.token }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); ui.identities = null; ui.parent = null; ui.pKid = null; try { S = profileState(profiles); } catch (e) {} closeSheet(); ui.screen = 'home'; toast('Signed out of this device'); },
   useGoogle() { ui.screen = 'parentSignIn'; ui.pin = ''; ui.pinErr = ''; },
   async notYou() { const t = rem && rem.token; clearRemember(); if (t) apiCall('forgetRemembered', { args: { rememberToken: t } }).catch(() => {}); ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; toast('Signed out on this device'); },
   rememberNow() { rememberSheet(); return true; },
@@ -2805,7 +2831,7 @@ document.addEventListener('submit', e => {
   Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'createFamily') { const keep = [...f.elements].filter(x => x.name && x.type !== 'submit').map(x => [x.name, x.value]); render(); keep.forEach(([n, v]) => { const el = document.querySelector(`form[data-form="createFamily"] [name="${n}"]`); if (el && !el.value) el.value = v; }); } showErr(err); });
 });
 if (kitchenOn() && ui.screen === 'home') { ui.screen = 'board'; loadBoard(); }
-if (isReal()) { if (sess && sess.role === 'parent' && remOk() && parentIdleMs() > autoLockMin() * 60000) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} ui.screen = 'parentCode'; } else if (!sess && remOk() && ui.screen === 'home') ui.screen = 'parentCode'; }
+if (isReal()) { if (sess && sess.role === 'parent' && remOk() && parentIdleMs() > autoLockMin() * 60000) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} ui.screen = 'home'; } }
 render(); setSync('ok');
 loadFeatures().then(() => { if (ui.screen === 'welcome' || ui.screen === 'parentSignIn' || (ui.screen === 'parent' && ui.ptab === 'settings')) render(); });
 if (isReal()) { if (profiles && profiles.familyName) ui.familyName = profiles.familyName; refreshProfiles(); if (sess) refresh(true); }

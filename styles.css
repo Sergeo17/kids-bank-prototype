@@ -694,3 +694,14 @@ html[data-resolved=dark] .grab-cta{color:#04222a}
 .unlock-links .link{padding:8px 4px}
 .pdev-list .tx .btn.small{margin-left:auto;flex:none}
 .chips .chip-btn.on{background:var(--c,#1c5e66);color:#fff;border-color:transparent}
+
+.who-btn{display:flex;align-items:center;gap:8px;background:var(--card,#fff);border-radius:99px;padding:3px 12px 3px 3px;box-shadow:0 1px 4px rgba(0,0,0,.12);font:inherit;color:inherit;flex:none;max-width:48%}
+.who-btn b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who-btn .avatar{width:34px;height:34px;font-size:1.2rem}
+.top-date{flex:1;min-width:0}.top-date small{display:block;line-height:1.15}
+.who-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kid-pick.current{outline:3px solid var(--c);outline-offset:2px}
+.parent-pick small{font-weight:700}
+.sheet .who-grid{margin-top:6px}
+.top .pill{white-space:nowrap}
+@media (max-width:560px){.top-date{display:none}.top .who-btn{max-width:55%}}
