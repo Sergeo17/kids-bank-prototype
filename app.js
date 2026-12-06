@@ -1340,14 +1340,21 @@ function drawTour(scroll) {
   placeTour();
   const nb = $('#tour-card') && $('#tour-card').querySelector('[data-act=tourNext]'); if (nb) nb.focus({ preventScroll: true });
 }
-let tourTimer = null;
+let tourTimer = null, promptHold = 0;
+/** Tours never start over a sheet or a pending prompt (e.g. "Stay signed in here?"). They wait, then start when the screen is free. */
+const tourBlocked = () => promptHold > 0 || !!$('#sheet-root').innerHTML.trim() || ui.screen === 'setup' || ui.busy;
+function queueRememberPrompt(delay) {
+  if (!isReal() || remOk()) return;
+  promptHold++;
+  setTimeout(() => { promptHold = Math.max(0, promptHold - 1); if (sess && sess.role === 'parent' && ui.screen === 'parent' && !remOk() && !$('#sheet-root').innerHTML.trim()) rememberSheet(); else maybeAutoTour(); }, delay);
+}
 function maybeAutoTour() {
-  if (ui.tour || tourTimer) return;
+  if (ui.tour || tourTimer || tourBlocked()) return;
   let role = null;
   if (ui.screen === 'kid' && ui.tab === 'home' && ui.kid && S.kids[ui.kid]) role = 'kid';
   else if (ui.screen === 'parent' && ui.ptab === 'overview' && !ui.pKid && ui.parent && kidList().length) role = 'parent';
   if (!role || tourSeen(role) || ui.sheetOpen) return;
-  tourTimer = setTimeout(() => { tourTimer = null; if (!ui.tour && !$('#sheet-root').innerHTML && ((role === 'kid' && ui.screen === 'kid' && ui.tab === 'home') || (role === 'parent' && ui.screen === 'parent' && ui.ptab === 'overview' && !ui.pKid)) && !tourSeen(role)) startTour(role); }, 600);
+  tourTimer = setTimeout(() => { tourTimer = null; if (!ui.tour && !tourBlocked() && ((role === 'kid' && ui.screen === 'kid' && ui.tab === 'home') || (role === 'parent' && ui.screen === 'parent' && ui.ptab === 'overview' && !ui.pKid)) && !tourSeen(role)) startTour(role); }, 600);
 }
 function tourCard() {
   return `<section class="card"><div class="card-h"><b>Take the tour</b></div><p class="muted">A quick walk through the screens. Kids have their own tour with the ❓ button.</p><button class="btn wide" data-act="startTour" data-id="parent">🧭 Take the tour</button></section>`;
@@ -1799,8 +1806,8 @@ function pSettings() {
 }
 
 // ---------- sheets ----------
-function sheet(html) { $('#sheet-root').innerHTML = `<div class="sheet-back" data-act="closeSheetBack"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; const i = $('#sheet-root input:not([type=radio])'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); }
-const closeSheet = () => { $('#sheet-root').innerHTML = ''; if (ui.dirty) { ui.dirty = false; setTimeout(render, 0); } };
+function sheet(html) { if (ui.tour) { ui.tour = null; try { tourListen(false); } catch (e) {} $('#tour-root').innerHTML = ''; } $('#sheet-root').innerHTML = `<div class="sheet-back" data-act="closeSheetBack"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; const i = $('#sheet-root input:not([type=radio])'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); }
+const closeSheet = () => { $('#sheet-root').innerHTML = ''; if (ui.dirty) { ui.dirty = false; setTimeout(render, 0); } setTimeout(maybeAutoTour, 700); };
 const chips = (v) => `<div class="chips">${v.map(([l, c]) => `<button type="button" class="chip-btn" data-act="fill" data-v="${(c / 100).toFixed(2)}">${l}</button>`).join('')}</div>`;
 const amtField = (name, max) => `<div class="amt-in big"><span>$</span><input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0.00" required></div>${chips([['$1', 100], ['$5', 500], ['$10', 1000], ['All ' + fmt(max), max]].filter(x => x[1] > 0))}`;
 const SUMMARY_NAME = k => S.kids[k].name;
@@ -2256,7 +2263,7 @@ const A = {
     if (res.state) S = res.state;
     closeSheet(); ui.kidForm = { mode: 'add', open: true }; ui.addedNote = ''; toast(nm + ' removed');
   },
-  setupFinish() { ui.screen = 'parent'; ui.ptab = 'overview'; ui.setupStep = ''; ui.inviteRec = null; scrollTo(0, 0); if (isReal() && !remOk()) setTimeout(() => { if (ui.screen === 'parent' && !remOk() && !$('#sheet-root').innerHTML.trim()) rememberSheet(); }, 700); },
+  setupFinish() { ui.screen = 'parent'; ui.ptab = 'overview'; ui.setupStep = ''; ui.inviteRec = null; scrollTo(0, 0); queueRememberPrompt(700); },
   addKidSheet() { sheet(`<div class="sheet-h"><b>Add a kid</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${kidForm(null)}`); return true; },
   editKidSheet(el) { const k = S.kids[el.dataset.k]; if (!k) return true; sheet(`<div class="sheet-h"><b>Edit ${esc(k.name)}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${kidForm(k, { form: 'editKid' })}`); return true; },
   async inviteSheet() {
@@ -2761,7 +2768,7 @@ async function startParentSession(res) {
   refreshProfiles();
   setSync('ok');
   lastTouchA = 0; touchActive();
-  if (isReal() && !remOk()) setTimeout(() => { if (sess && sess.role === 'parent' && ui.screen === 'parent' && !remOk() && !$('#sheet-root').innerHTML.trim()) rememberSheet(); }, 900);
+  queueRememberPrompt(900);
 }
 function drawInviteQr() {
   const el = document.getElementById('invite-qr');
