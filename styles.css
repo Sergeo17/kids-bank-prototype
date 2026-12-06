@@ -379,8 +379,10 @@ button.pkid:active{transform:scale(.985)}
 .g-btn{display:flex;justify-content:center;margin-top:12px;min-height:44px}
 /* ---- v15: tours, money rules, payouts ---- */
 #tour-root{position:relative;z-index:60}
-.tour-layer{position:fixed;inset:0;z-index:60}
-.tour-spot{position:fixed;border-radius:18px;box-shadow:0 0 0 9999px rgba(10,28,32,.62);outline:3px solid var(--pink);pointer-events:none;transition:all .18s ease}
+.tour-layer{position:fixed;inset:0;z-index:60;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+.tour-spot{position:fixed;border-radius:18px;box-shadow:0 0 0 9999px rgba(10,28,32,.62);outline:3px solid var(--pink);pointer-events:none}
+.tour-card{touch-action:manipulation}
+html.tour-lock,html.tour-lock body{overscroll-behavior:none}
 .tour-dim{position:fixed;inset:0;background:rgba(10,28,32,.62)}
 .tour-card{position:fixed;background:var(--card);color:var(--ink);border-radius:22px;padding:16px 16px 12px;box-shadow:0 14px 40px rgba(0,0,0,.28)}
 .tour-card b{display:block;font-size:1.12rem;margin:2px 0 6px}

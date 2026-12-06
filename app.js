@@ -973,56 +973,105 @@ function markTourSeen(role) {
 function startTour(role) {
   closeSheet();
   const steps = (role === 'kid' ? KID_STEPS : PARENT_STEPS);
-  ui.tour = { role, steps, i: -1 };
+  ui.tour = { role, steps, i: -1, dir: 1 };
+  tourListen(true);
   tourGo(1);
 }
 function tourGo(dir) {
   const T = ui.tour; if (!T) return;
+  T.dir = dir; T.busy = true;   // renders inside this loop must not redraw/skip the old step
   let i = T.i + dir;
   for (; i >= 0 && i < T.steps.length; i += dir) {
     const st = T.steps[i];
     if (st.when && !st.when()) continue;
     if (st.ptab && ui.screen === 'parent' && (ui.ptab !== st.ptab || ui.pKid)) { ui.ptab = st.ptab; ui.pKid = null; render(); }
     if (st.tab && ui.screen === 'kid' && ui.tab !== st.tab) { ui.tab = st.tab; ui.stmt = null; ui.charity = null; render(); }
-    if (st.sel && !document.querySelector(st.sel)) continue;
+    if (st.sel && !document.querySelector(st.sel)) continue;   // target missing (hidden feature): skip the step
     break;
   }
+  T.busy = false;
   if (i < 0) { T.i = 0; i = 0; }
   if (i >= T.steps.length) return endTour(true);
   T.i = i; drawTour(true);
 }
 function endTour(done) {
   const T = ui.tour; if (!T) return;
-  ui.tour = null; $('#tour-root').innerHTML = '';
+  ui.tour = null; tourListen(false); $('#tour-root').innerHTML = '';
   markTourSeen(T.role);
   if (T.role === 'kid' && ui.screen === 'kid') { ui.tab = 'home'; render(); }
   if (T.role === 'parent' && ui.screen === 'parent') { ui.ptab = 'overview'; render(); }
   scrollTo(0, 0);
 }
-function drawTour(scroll) {
-  const T = ui.tour, root = $('#tour-root'); if (!T) { root.innerHTML = ''; return; }
+// --- tour tracking + scroll lock ---------------------------------------------------------------------------
+// The spotlight is position:fixed, so it must follow its target whenever anything moves it. Two layers:
+//  1) lock manual scrolling while the tour is open (overlay has touch-action:none, wheel/touchmove/keys are
+//     cancelled) but let the tour's own scrollIntoView through;
+//  2) track anyway (scroll in any container, resize, rotation, visual viewport) with rAF throttling.
+let tourRaf = 0, tourSettle = 0;
+const TOUR_KEYS = new Set([' ', 'PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
+const tourReduced = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function tourQueue() { if (!tourRaf) tourRaf = requestAnimationFrame(() => { tourRaf = 0; placeTour(); }); }
+function tourOnScroll() { if (ui.tour) tourQueue(); }
+function tourBlock(e) { if (ui.tour && e.cancelable) e.preventDefault(); }
+function tourKeyBlock(e) { if (ui.tour && TOUR_KEYS.has(e.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) e.preventDefault(); }
+function tourListen(on) {
+  const m = on ? 'addEventListener' : 'removeEventListener', vv = window.visualViewport;
+  window[m]('scroll', tourOnScroll, true); window[m]('resize', tourOnScroll); window[m]('orientationchange', tourOnScroll);
+  if (vv) { vv[m]('resize', tourOnScroll); vv[m]('scroll', tourOnScroll); }
+  document[m]('wheel', tourBlock, { passive: false }); document[m]('touchmove', tourBlock, { passive: false }); document[m]('keydown', tourKeyBlock, true);
+  document.documentElement.classList.toggle('tour-lock', on);
+  if (!on) { cancelAnimationFrame(tourRaf); tourRaf = 0; clearTimeout(tourSettle); }
+}
+// keep re-placing for a moment after a programmatic (smooth) scroll so the spotlight rides along with it
+function tourFollow(ms) {
+  const end = performance.now() + ms; let lastY = NaN, still = 0;
+  (function tick() {
+    if (!ui.tour) return;
+    placeTour();
+    const y = scrollY; still = y === lastY ? still + 1 : 0; lastY = y;
+    if (performance.now() < end && still < 8) requestAnimationFrame(tick);
+  })();
+}
+function placeTour() {
+  const T = ui.tour, layer = document.querySelector('.tour-layer'); if (!T || !layer || T.busy) return;
   const st = T.steps[T.i]; if (!st) return;
   const el = st.sel ? document.querySelector(st.sel) : null;
-  if (el && scroll) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const spot = layer.querySelector('.tour-spot'), card = $('#tour-card'); if (!card) return;
+  const vh = layer.clientHeight || innerHeight, vw = layer.clientWidth || innerWidth, pad = 6;
+  const r = el ? el.getBoundingClientRect() : null;
+  if (st.sel && !el && !T.skipping) { T.skipping = true; try { tourGo(T.dir || 1); } finally { T.skipping = false; } return; }   // target vanished (re-render): skip
+  if (spot && r) { spot.style.top = (r.top - pad) + 'px'; spot.style.left = (r.left - pad) + 'px'; spot.style.width = (r.width + pad * 2) + 'px'; spot.style.height = (r.height + pad * 2) + 'px'; }
+  const cw = Math.min(340, vw - 24); card.style.width = cw + 'px';
+  const ch = card.offsetHeight;
+  const left = Math.max(12, Math.min(vw - cw - 12, r ? r.left + r.width / 2 - cw / 2 : (vw - cw) / 2));
+  let top;
+  if (!r) top = Math.max(12, (vh - ch) / 2);
+  else if (r.bottom + pad + 12 + ch < vh - 8) top = r.bottom + pad + 12;          // below
+  else if (r.top - pad - 12 - ch > 8) top = r.top - pad - 12 - ch;                 // flips above
+  else top = Math.max(12, Math.min(vh - ch - 12, vh - ch - 12));                    // neither fits: pin to the bottom
+  card.style.top = top + 'px'; card.style.left = left + 'px';
+}
+function drawTour(scroll) {
+  const T = ui.tour, root = $('#tour-root'); if (!T) { root.innerHTML = ''; return; }
+  if (T.busy) return;
+  const st = T.steps[T.i]; if (!st) return;
+  const el = st.sel ? document.querySelector(st.sel) : null;
+  if (st.sel && !el) { if (!T.skipping) { T.skipping = true; try { tourGo(T.dir || 1); } finally { T.skipping = false; } } return; }
   const vis = T.steps.filter(s => !s.when || s.when());
   const n = vis.indexOf(st) + 1;
   const last = vis.indexOf(st) === vis.length - 1, first = vis.indexOf(st) === 0;
-  const r = el ? el.getBoundingClientRect() : null;
-  const pad = 6;
-  const spot = r ? `<div class="tour-spot" style="top:${r.top - pad}px;left:${r.left - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>` : '<div class="tour-dim"></div>';
-  root.innerHTML = `<div class="tour-layer" role="dialog" aria-modal="true" aria-label="Tour">${spot}
+  const spot = el ? '<div class="tour-spot"></div>' : '<div class="tour-dim"></div>';
+  root.innerHTML = `<div class="tour-layer" role="dialog" aria-modal="true" aria-label="Tour" data-sel="${esc(st.sel || '')}">${spot}
    <div class="tour-card" id="tour-card"><div class="tour-n">${n} of ${vis.length}</div><b>${esc(st.title)}</b><p>${esc(st.text)}</p>
     <div class="tour-btns"><button class="link" data-act="tourSkip">Skip</button><span class="sp"></span>${first ? '' : '<button class="btn small" data-act="tourBack">Back</button>'}<button class="btn primary small" data-act="tourNext">${last ? 'Done' : 'Next'}</button></div></div></div>`;
-  const card = $('#tour-card'); const vh = innerHeight, vw = innerWidth;
-  const cw = Math.min(340, vw - 24); card.style.width = cw + 'px';
-  const ch = card.offsetHeight;
-  let top, left = Math.max(12, Math.min(vw - cw - 12, r ? r.left + r.width / 2 - cw / 2 : (vw - cw) / 2));
-  if (!r) top = Math.max(12, (vh - ch) / 2);
-  else if (r.bottom + pad + 12 + ch < vh - 8) top = r.bottom + pad + 12;
-  else if (r.top - pad - 12 - ch > 8) top = r.top - pad - 12 - ch;
-  else top = Math.max(12, vh - ch - 12);
-  card.style.top = top + 'px'; card.style.left = left + 'px';
-  const nb = card.querySelector('[data-act=tourNext]'); if (nb) nb.focus({ preventScroll: true });
+  if (el && scroll) {
+    // bring the target to the middle of the screen (top of the screen if it is taller than the screen), then follow it
+    const tall = el.getBoundingClientRect().height > innerHeight * 0.55;
+    el.scrollIntoView({ block: tall ? 'start' : 'center', behavior: tourReduced() ? 'auto' : 'smooth' });
+    tourFollow(1500);
+  }
+  placeTour();
+  const nb = $('#tour-card') && $('#tour-card').querySelector('[data-act=tourNext]'); if (nb) nb.focus({ preventScroll: true });
 }
 let tourTimer = null;
 function maybeAutoTour() {
@@ -2193,7 +2242,7 @@ document.addEventListener('input', e => {
   const el = e.target.closest('[data-act=projSave]'); if (!el) return;
   try { A.projSave(el); } catch (err) { toast(err.message, true); }
 });
-window.addEventListener('resize', () => { if (ui.tour) drawTour(false); });
+
 document.addEventListener('keydown', e => { if (ui.tour) { if (e.key === 'Escape') endTour(false); else if (e.key === 'ArrowRight' || e.key === 'Enter') { tourGo(1); e.preventDefault(); } else if (e.key === 'ArrowLeft') tourGo(-1); return; }
   if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
