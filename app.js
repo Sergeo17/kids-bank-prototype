@@ -92,6 +92,29 @@ function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.classNa
 
 // ---------- small components ----------
 const PASS_LEN_KEY = 'piggy-bank-pass-len-v1';
+/* "Remember this device" (parents): a long-lived device token from the server lives in localStorage (first-party; cross-site
+   cookies from the API host are unreliable on iOS). The parent opens the app with their own PIN. Locking = ending the short
+   session (the remembered token stays), so kids on a shared device cannot reach parent mode without the PIN. */
+const REMEMBER_KEY = 'piggy-bank-remember-v1', AUTOLOCK_KEY = 'piggy-bank-autolock-v1', ACTIVE_KEY = 'piggy-bank-active-v1';
+let rem = getJSON(REMEMBER_KEY);   // { token, rid, parent, name, familyId, pinLen }
+const remOk = () => !!(rem && rem.token && isReal() && dev && dev.familyId === rem.familyId);
+const AUTOLOCK_CHOICES = [5, 15, 30, 60];
+const autoLockMin = () => { const n = getJSON(AUTOLOCK_KEY); return AUTOLOCK_CHOICES.includes(n) ? n : 15; };
+const weakParentPinClient = p => { if (!/^\d{4,6}$/.test(p)) return true; const d = p.split('').map(Number); if (d.every(x => x === d[0])) return true; const st = d[1] - d[0]; if ((st === 1 || st === -1) && d.every((x, i) => !i || x - d[i - 1] === st)) return true; const h = p.length / 2; return (p.length % 2 === 0 && p.slice(0, h) === p.slice(h)); };
+let lastTouchA = 0;
+function touchActive() { const n = Date.now(); if (n - lastTouchA < 4000) return; lastTouchA = n; if (sess && sess.role === 'parent') { try { localStorage.setItem(ACTIVE_KEY, String(n)); } catch (e) {} } }
+const parentIdleMs = () => Date.now() - (+localStorage.getItem(ACTIVE_KEY) || 0);
+function clearRemember() { rem = null; setJSON(REMEMBER_KEY, null); }
+/** End the parent's short session and ask for the PIN (or Google when this device is not remembered). */
+function lockNow(msg) {
+  if (!sess || sess.role !== 'parent') return;
+  const t = sess.token; apiCall('logout', { token: t }).catch(() => {});
+  sess = null; setJSON(SESSION_KEY, null); ui.identities = null; ui.parent = null; ui.pKid = null; ui.pMoney = null; ui.tour = null;
+  try { S = profileState(profiles); } catch (e) {}
+  closeSheet(); ui.screen = remOk() ? 'parentCode' : 'home'; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null;
+  if (msg) toast(msg); render();
+}
+function checkAutoLock() { if (remOk() && sess && sess.role === 'parent' && parentIdleMs() > autoLockMin() * 60000) lockNow('Locked after a break 🔒'); }
 const passLenIgnore = new Set();
 function parentPassLen(id) {
   const map = getJSON(PASS_LEN_KEY) || {};
@@ -108,13 +131,14 @@ function pinExpected() {
   if (ui.screen === 'pin') return 4;
   if (ui.screen === 'parentCode') {
     if (!isReal()) return String(S.parentCode || '').length || 4;
+    if (remOk()) return rem.pinLen >= 4 && rem.pinLen <= 6 ? rem.pinLen : null;
     const id = ui.parentPick && ui.parentPick.id;
     if (id && passLenIgnore.has(id)) return null;
     return parentPassLen(id);
   }
   return 4;
 }
-const pinMax = () => pinExpected() || 12;
+const pinMax = () => pinExpected() || (isReal() && remOk() && ui.screen === 'parentCode' ? 6 : 12);
 const pinDotCount = () => pinExpected() || Math.max(6, ui.pin.length || 6);
 let pinSubmitting = false;
 function paintPin() {
@@ -146,6 +170,9 @@ function focusPinInput() {
 function submitPin() {
   if (ui.busy || pinSubmitting) return true;
   pinSubmitting = true;
+  if (isReal() && ui.screen === 'parentCode') {
+    return Promise.resolve(unlockParent()).finally(() => { pinSubmitting = false; });
+  }
   if (isReal()) {
     const p = realLogin();
     return Promise.resolve(p).finally(() => { pinSubmitting = false; });
@@ -171,7 +198,7 @@ function pinEntry(v) {
   if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return true;
   const max = pinMax(), expected = pinExpected();
   if (v === 'ok') {
-    if (ui.screen === 'parentCode' && ui.pin.length < 6) { ui.pinErr = 'Use at least 6 numbers'; paintPin(); return true; }
+    if (ui.screen === 'parentCode' && ui.pin.length < (remOk() ? 4 : 6)) { ui.pinErr = remOk() ? 'Your PIN is 4 to 6 numbers' : 'Use at least 6 numbers'; paintPin(); return true; }
     if (ui.screen === 'pin' && ui.pin.length < 4) return true;
     return submitPin();
   }
@@ -199,7 +226,7 @@ function keypad() {
   const showOk = ui.screen === 'parentCode' && !expected;
   const dots = Array.from({ length: nd }, (_, i) => `<i class="dot ${i < ui.pin.length ? 'on' : ''}"></i>`).join('');
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'x', '0', 'b'].map(k => k === 'x' ? (showOk ? '<button class="key key-ok" data-act="key" data-v="ok" aria-label="OK">OK</button>' : '<span></span>') : k === 'b' ? '<button class="key key-alt" data-act="key" data-v="back" aria-label="Delete">⌫</button>' : `<button class="key" data-act="key" data-v="${k}">${k}</button>`).join('');
-  const label = ui.screen === 'pin' ? 'PIN' : 'Passcode';
+  const label = ui.screen === 'pin' || (ui.screen === 'parentCode' && remOk()) ? 'PIN' : 'Passcode';
   return `<div class="pin-entry">
     <form class="pin-type-form" action="#" autocomplete="off">
       <label class="sr-only" for="pin-type">${label}</label>
@@ -484,6 +511,7 @@ function viewPin() {
   return `<main class="pin"><button class="back" data-act="home">‹ Back</button>${avatar(k, 'xl')}<h2>Hi ${k.name}!</h2><p class="sub">Type your secret 4-number PIN</p>${keypad()}${isReal() ? '' : `<p class="fine">Demo PIN for ${k.name}: <code>${k.pin}</code></p>`}</main>`;
 }
 function viewParentCode() {
+  if (isReal() && remOk()) { const n = pinExpected(); return `<main class="pin unlock"><button class="back" data-act="home">‹ I’m a kid</button><div class="avatar xl" style="--c:#1c5e66">🔒</div><h2>Welcome back, ${esc(rem.name || 'there')}</h2><p class="sub">${n ? `Type your ${n}-number PIN` : 'Type your PIN (4 to 6 numbers), then OK'}</p>${keypad()}<div class="unlock-links"><button type="button" class="link" data-act="useGoogle">Use Google instead</button><button type="button" class="link" data-act="notYou">Not you? Sign out</button></div></main>`; }
   if (isReal()) { const p = ui.parentPick || {}; const n = pinExpected(); const sub = n ? `Type your ${n}-number passcode` : 'Type your passcode (6 or more numbers), then OK'; return `<main class="pin"><button class="back" data-act="home">‹ Back</button><div class="avatar xl" style="--c:#1c5e66">${p.emoji || '🔒'}</div><h2>Hi ${esc(p.name)}</h2><p class="sub">${sub}</p>${keypad()}</main>`; }
   return `<main class="pin"><button class="back" data-act="home">‹ Back</button><div class="avatar xl" style="--c:#1c5e66">🔒</div><h2>Parents only</h2><p class="sub">Enter the parent passcode</p>${keypad()}<p class="fine">Demo passcode: <code>${S.parentCode}</code></p></main>`;
 }
@@ -589,6 +617,39 @@ function goalSheet(g) {
       <input type="file" accept="image/*" capture="environment" data-gp-file="cam" hidden><input type="file" accept="image/*" data-gp-file="pick" hidden><p class="fine">Photos stay in your family bank. They are shrunk and cleaned (no location) before saving.</p>` : `<p class="fine">Photos are turned off. Ask ${esc(kidWho())} if you want one.</p>`}
     <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">${editing ? 'Save picture' : 'Add goal'}</button></form>`);
   const f = document.getElementById('gp-form'); gpGrid(f); gpPreview(f);
+}
+function rememberSheet() {
+  const has = !!(S.parentPin && S.parentPin.set);
+  sheet(`<div class="sheet-h"><b>🔒 Stay signed in here?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+    <p class="muted">Next time you open Centsible Kids on this ${/iPad|iPhone|iPod/.test(navigator.userAgent) ? 'device' : 'device'}, just type your PIN instead of signing in with Google. It locks again after ${autoLockMin()} minutes away, or when someone switches to a kid. You can turn this off any time in Settings.</p>
+    <form data-form="rememberDev" class="form">${has ? '<p class="fine">You already have a parent PIN. You will use it here too.</p>' : `<p class="fine">Choose a PIN for you (4 to 6 numbers). It’s separate from your kids’ PINs and nobody can look it up.</p>${pinInput('pin', 'Your PIN', 'new-password').replace('maxlength="4"', 'maxlength="6"')}${pinInput('pin2', 'Your PIN again', 'new-password').replace('maxlength="4"', 'maxlength="6"')}`}
+    <p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Remember this device</button><button type="button" class="link wide-link" data-act="closeSheet">Not now</button></form>`);
+}
+function parentSecurityCard() {
+  if (!isReal()) return '';
+  const on = remOk();
+  return `<section class="card" data-tour="security"><div class="card-h"><b>🔒 This device &amp; security</b></div>
+    ${on ? `<p class="muted">Remembered on this device. Open it with your PIN instead of Google.</p>
+    <div class="set-list"><button type="button" class="set-row" data-act="changeParentPinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change my PIN</b><span class="chev" aria-hidden="true">›</span></button>
+    <button type="button" class="set-row" data-act="lockNowBtn"><span class="set-ic" aria-hidden="true">🔒</span><b>Lock now</b><span class="chev" aria-hidden="true">›</span></button></div>
+    <label class="mt">Lock after being away</label><div class="chips" role="radiogroup" aria-label="Lock after">${AUTOLOCK_CHOICES.map(m => `<button type="button" class="chip-btn${m === autoLockMin() ? ' on' : ''}" data-act="setAutoLock" data-m="${m}" role="radio" aria-checked="${m === autoLockMin()}">${m === 60 ? '1 hour' : m + ' min'}</button>`).join('')}</div>`
+    : `<p class="muted">Sign-in is needed each visit. Remember this device to open with just a PIN.</p><button class="btn primary wide" data-act="rememberNow">Remember this device</button>`}
+    <div class="set-list"><button type="button" class="set-row" data-act="pDevList"><span class="set-ic" aria-hidden="true">📱</span><b>Devices signed in</b><span class="chev" aria-hidden="true">›</span></button></div></section>`;
+}
+function changeParentPinSheet() {
+  sheet(`<div class="sheet-h"><b>🔑 Change my PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+    <form data-form="changeParentPin" class="form">${[['cur', 'Your PIN now', 'current-password'], ['new1', 'New PIN (4 to 6 numbers)', 'new-password'], ['new2', 'New PIN again', 'new-password']].map(([n, l, a]) => pinInput(n, l, a).replace('maxlength="4"', 'maxlength="6"')).join('')}
+    <p class="form-err" role="alert"></p><p class="fine">Not 0000, 1234 or 1212. 5 wrong tries lock this for 15 minutes.</p><button class="btn primary wide" type="submit">Change my PIN</button></form>`);
+}
+const fmtWhen = iso => { const d = new Date(iso); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+async function pDevListSheet() {
+  sheet('<div class="sheet-h"><b>📱 Devices signed in</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted">Loading…</p>');
+  let list = [];
+  try { list = (await api('listParentDevices')).result.devices; } catch (e) { closeSheet(); handleErr(e); return; }
+  sheet(`<div class="sheet-h"><b>📱 Devices signed in</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+    <p class="muted">Devices where you opened Centsible Kids with your PIN. Revoke one and it must sign in with Google again.</p>
+    <ul class="txs pdev-list">${list.map(d => `<li class="tx"><span class="tx-ic">${/iPad/.test(d.label) ? '📱' : /Mac|PC|Windows|Linux/.test(d.label) ? '💻' : '📱'}</span><div class="tx-m"><b>${esc(d.label)}${d.id === (rem && rem.rid) || d.current ? ' <span class="donated-badge">This device</span>' : ''}</b><small>Last used ${fmtWhen(d.lastUsedAt)} · stays signed in until ${fmtWhen(d.expiresAt).replace(/ .*/, '')} if unused</small></div><button class="btn small danger" data-act="revokePDev" data-id="${esc(d.id)}">Revoke</button></li>`).join('') || '<li class="empty">No remembered devices.</li>'}</ul>
+    <button class="btn danger wide" data-act="signOutAllAsk">Sign out everywhere</button>`);
 }
 function kidSettingsSheet() {
   const k = S.kids[ui.kid];
@@ -1457,7 +1518,7 @@ function realSettings() {
   const meP = (S.parents || []).find(p => sess && p.id === sess.parent) || {};
   const parents = (S.parents || []).map(p => `<li class="kid-row"><span class="avatar" style="--c:#1c5e66">${esc(p.emoji || '🙂')}</span><div class="who"><b>${esc(p.name)}</b><small>Kids call ${meP.id === p.id ? 'you' : 'them'} ${esc(p.kidName || String(p.name).split(' ')[0])}</small></div></li>`).join('');
   const profileCard = `<section class="card" data-tour="profile"><div class="card-h"><b>You</b></div><form data-form="profile" class="form">${parentNameFields(meP.name || '', meP.kidName || '')}<p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save</button></form></section>`;
-  return `${profileCard}<section class="card"><div class="card-h"><b>Kids</b><button class="pill" data-act="addKidSheet">+ Add a kid</button></div>
+  return `${profileCard}${parentSecurityCard()}<section class="card"><div class="card-h"><b>Kids</b><button class="pill" data-act="addKidSheet">+ Add a kid</button></div>
     <ul class="kid-list">${kids || '<li class="muted">No kids yet.</li>'}</ul><p class="fine">Edit changes a kid's name, picture, color, or PIN.</p></section>
   <section class="card" data-tour="grownups"><div class="card-h"><b>Parents</b><button class="pill" data-act="inviteSheet">+ Invite</button></div>
     <ul class="kid-list">${parents}</ul><p class="fine">Parents sign in with Google. Invite your spouse so they can sign in too.</p></section>
@@ -1840,7 +1901,7 @@ async function act(name, args) {
 }
 function handleErr(err) {
   const code = err && err.code;
-  if (code === 'session' && isReal()) { sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); ui.screen = 'home'; ui.kid = null; ui.parent = null; closeSheet(); toast('Please sign in again 🔒', true); return; }
+  if (code === 'session' && isReal()) { const wasParent = sess && sess.role === 'parent'; sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); ui.screen = wasParent && remOk() ? 'parentCode' : 'home'; ui.pin = ''; ui.pinErr = ''; ui.kid = null; ui.parent = null; closeSheet(); toast(wasParent && remOk() ? 'Locked 🔒 Type your PIN to open it again.' : 'Please sign in again 🔒', true); return; }
   if (code === 'device' && isReal()) { forgetDevice(); closeSheet(); toast('This device was removed from the family bank. A parent can set it up again.', true); return; }
   toast((err && err.message) || 'Something went wrong', true);
 }
@@ -1860,9 +1921,27 @@ async function realLogin() {
   } finally { ui.busy = false; }
   render(); return true;
 }
+async function unlockParent() {
+  const pin = ui.pin;
+  if (!remOk()) { ui.pin = ''; ui.screen = 'parentSignIn'; render(); return true; }
+  ui.busy = true; setSync('syncing'); render();
+  try {
+    const res = await apiCall('resumeParent', { args: { rememberToken: rem.token, pin, deviceToken: dev && dev.deviceToken } });
+    ui.pin = ''; ui.pinErr = '';
+    rem = { ...rem, rid: res.rid || rem.rid, pinLen: res.pinLen || rem.pinLen, name: String(res.name || rem.name || '').split(' ')[0] }; setJSON(REMEMBER_KEY, rem);
+    await startParentSession(res);
+    ui.screen = 'parent'; ui.ptab = 'overview'; lastTouchA = 0; touchActive(); setSync('ok');
+  } catch (e) {
+    ui.pin = ''; setSync(e.code === 'offline' ? 'offline' : 'ok');
+    if (e.code === 'reauth') { clearRemember(); ui.screen = 'parentSignIn'; ui.busy = false; toast(e.message, true); render(); return true; }
+    if (e.code === 'device') { ui.busy = false; handleErr(e); render(); return true; }
+    ui.pinErr = e.message || 'Oops, try again';
+  } finally { ui.busy = false; }
+  render(); return true;
+}
 function forgetDevice() {
   dev = null; sess = null; profiles = null; ui.familyName = ''; ui.identities = null;
-  [DEVICE_KEY, SESSION_KEY, PROFILES_KEY, PASS_LEN_KEY].forEach(k => setJSON(k, null));
+  [DEVICE_KEY, SESSION_KEY, PROFILES_KEY, PASS_LEN_KEY, REMEMBER_KEY].forEach(k => setJSON(k, null)); rem = null;
   S = load(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; ui.pKid = null; setSync('ok');
 }
 async function refreshProfiles() {
@@ -2042,6 +2121,20 @@ const forms = {
     const pin = String(fd.get('pin') || ''); if (!/^\d{4}$/.test(pin)) throw new Error('Kid PINs are exactly 4 numbers.');
     await act('setKidPin', { kid: fd.get('kid'), pin }); closeSheet(); toast('New PIN saved for ' + S.kids[fd.get('kid')].name + ' 🔑');
   },
+  async rememberDev(fd) {
+    const need = !(S.parentPin && S.parentPin.set), pin = String(fd.get('pin') || ''), pin2 = String(fd.get('pin2') || '');
+    if (need) { if (!/^\d{4,6}$/.test(pin)) throw new Error('Your PIN is 4 to 6 numbers.'); if (pin !== pin2) throw new Error('The two PINs are not the same.'); if (weakParentPinClient(pin)) throw new Error('That PIN is too easy to guess (like 0000, 1234 or 1212). Pick another.'); }
+    const r = (await api('rememberDevice', { args: { pin: need ? pin : undefined, pin2: need ? pin2 : undefined, label: deviceLabel('Parent device'), deviceToken: dev && dev.deviceToken } })).result;
+    rem = { token: r.rememberToken, rid: r.rid, parent: sess.parent, name: String((ui.parent && ui.parent.name) || 'there').split(' ')[0], familyId: dev.familyId, pinLen: r.pinLen }; setJSON(REMEMBER_KEY, rem);
+    S.parentPin = { set: true, len: r.pinLen }; lastTouchA = 0; touchActive(); closeSheet(); toast('Remembered 🔒 Next time, just your PIN.');
+  },
+  async changeParentPin(fd) {
+    const cur = String(fd.get('cur') || ''), n1 = String(fd.get('new1') || ''), n2 = String(fd.get('new2') || '');
+    if (!/^\d{4,6}$/.test(n1)) throw new Error('Your new PIN is 4 to 6 numbers.'); if (n1 !== n2) throw new Error('The two new PINs are not the same.');
+    if (weakParentPinClient(n1)) throw new Error('That PIN is too easy to guess (like 0000, 1234 or 1212). Pick another.');
+    const r = (await api('changeParentPin', { args: { currentPin: cur, newPin: n1, newPin2: n2 } })).result;
+    if (rem) { rem.pinLen = r.pinLen; setJSON(REMEMBER_KEY, rem); } closeSheet(); toast('Your PIN is changed 🔑');
+  },
   async myPass(fd) {
     const a = String(fd.get('p1') || ''), b = String(fd.get('p2') || '');
     if (!/^\d{6,12}$/.test(a)) throw new Error('Use 6 to 12 numbers.'); if (a !== b) throw new Error('Those two don’t match.');
@@ -2089,7 +2182,7 @@ const A = {
   toggleKitchen(el) { try { localStorage.setItem(KITCHEN_KEY, el.checked ? '1' : '0'); } catch (e) {} toast(el.checked ? 'This iPad opens the family board first' : 'Back to the normal start screen'); },
   home() { if (isReal() && sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; ui.identities = null; setJSON(SESSION_KEY, null); S = profileState(profiles); refreshProfiles(); } if (isReal() && !dev.deviceToken) { ui.screen = 'welcome'; ui.parent = null; ui.pKid = null; return; } ui.parentPick = null; ui.charity = null; ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.pKid = null; ui.stmt = null; ui.pin = ''; ui.pinErr = ''; ui.tab = 'home'; ui.ptab = 'overview'; ui.more = {}; ui.projMode = 'save'; ui.weeklySave = null; },
   pickKid(el) { ui.kid = el.dataset.k; ui.screen = 'pin'; ui.pin = ''; ui.pinErr = ''; },
-  parentLogin() { ui.screen = isReal() ? 'parentSignIn' : 'parentCode'; ui.pin = ''; ui.pinErr = ''; },
+  parentLogin() { ui.screen = isReal() ? (remOk() ? 'parentCode' : 'parentSignIn') : 'parentCode'; ui.pin = ''; ui.pinErr = ''; },
   async appleSignIn() { await appleSignIn(); },
   startTour(el) { startTour(el.dataset.id === 'kid' ? 'kid' : 'parent'); return true; },
   tourNext() { const T = ui.tour; if (!T) return true; tourGo(1); return true; },
@@ -2142,7 +2235,7 @@ const A = {
     if (res.state) S = res.state;
     closeSheet(); ui.kidForm = { mode: 'add', open: true }; ui.addedNote = ''; toast(nm + ' removed');
   },
-  setupFinish() { ui.screen = 'parent'; ui.ptab = 'overview'; ui.setupStep = ''; ui.inviteRec = null; scrollTo(0, 0); },
+  setupFinish() { ui.screen = 'parent'; ui.ptab = 'overview'; ui.setupStep = ''; ui.inviteRec = null; scrollTo(0, 0); if (isReal() && !remOk()) setTimeout(() => { if (ui.screen === 'parent' && !remOk() && !$('#sheet-root').innerHTML.trim()) rememberSheet(); }, 700); },
   addKidSheet() { sheet(`<div class="sheet-h"><b>Add a kid</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${kidForm(null)}`); return true; },
   editKidSheet(el) { const k = S.kids[el.dataset.k]; if (!k) return true; sheet(`<div class="sheet-h"><b>Edit ${esc(k.name)}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${kidForm(k, { form: 'editKid' })}`); return true; },
   async inviteSheet() {
@@ -2331,6 +2424,16 @@ const A = {
   fill(el) { const i = el.closest('form').querySelector('input[name=amt]'); i.value = el.dataset.v; i.focus(); i.dispatchEvent(new Event('input', { bubbles: true })); return true; },
   demoMenu() { return settingsMenu(); },
   settingsMenu() { return settingsMenu(); },
+  useGoogle() { ui.screen = 'parentSignIn'; ui.pin = ''; ui.pinErr = ''; },
+  async notYou() { const t = rem && rem.token; clearRemember(); if (t) apiCall('forgetRemembered', { args: { rememberToken: t } }).catch(() => {}); ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; toast('Signed out on this device'); },
+  rememberNow() { rememberSheet(); return true; },
+  changeParentPinSheet() { changeParentPinSheet(); return true; },
+  lockNowBtn() { if (remOk()) lockNow('Locked 🔒'); else toast('Remember this device first to use the PIN lock.'); return true; },
+  setAutoLock(el) { setJSON(AUTOLOCK_KEY, +el.dataset.m); toast('Locks after ' + (+el.dataset.m === 60 ? '1 hour' : el.dataset.m + ' minutes') + ' away'); },
+  pDevList() { pDevListSheet(); return true; },
+  async revokePDev(el) { const mine = rem && el.dataset.id === rem.rid; await api('revokeParentDevice', { args: { id: el.dataset.id } }); if (mine) { clearRemember(); closeSheet(); toast('This device is no longer remembered. Sign in with Google next time.'); return; } toast('Device revoked'); pDevListSheet(); return true; },
+  signOutAllAsk() { sheet(`<div class="sheet-h"><b>Sign out everywhere?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p>Every device you remembered will need Google again, including this one.</p><div class="actions"><button class="btn danger" data-act="signOutAll">Sign out everywhere</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
+  async signOutAll() { await api('signOutEverywhere'); clearRemember(); sess = null; setJSON(SESSION_KEY, null); ui.identities = null; ui.parent = null; ui.pKid = null; closeSheet(); try { S = profileState(profiles); } catch (e) {} ui.screen = 'parentSignIn'; toast('Signed out everywhere'); },
   useDemo() { closeSheet(); const real = isReal() ? { ...dev, real: undefined } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', real }; setJSON(DEVICE_KEY, dev); sess = null; S = load(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
   useReal() { closeSheet(); if (!dev || !dev.real) return A.setupDevice(); dev = { mode: 'real', ...dev.real }; setJSON(DEVICE_KEY, dev); profiles = getJSON(PROFILES_KEY); S = profileState(profiles); ui.kid = null; ui.parent = null; ui.screen = 'home'; refreshProfiles(); },
   setupDevice() { closeSheet(); stopScan(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; },
@@ -2617,6 +2720,8 @@ async function startParentSession(res) {
   }
   refreshProfiles();
   setSync('ok');
+  lastTouchA = 0; touchActive();
+  if (isReal() && !remOk()) setTimeout(() => { if (sess && sess.role === 'parent' && ui.screen === 'parent' && !remOk() && !$('#sheet-root').innerHTML.trim()) rememberSheet(); }, 900);
 }
 function drawInviteQr() {
   const el = document.getElementById('invite-qr');
@@ -2700,6 +2805,7 @@ document.addEventListener('submit', e => {
   Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'createFamily') { const keep = [...f.elements].filter(x => x.name && x.type !== 'submit').map(x => [x.name, x.value]); render(); keep.forEach(([n, v]) => { const el = document.querySelector(`form[data-form="createFamily"] [name="${n}"]`); if (el && !el.value) el.value = v; }); } showErr(err); });
 });
 if (kitchenOn() && ui.screen === 'home') { ui.screen = 'board'; loadBoard(); }
+if (isReal()) { if (sess && sess.role === 'parent' && remOk() && parentIdleMs() > autoLockMin() * 60000) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} ui.screen = 'parentCode'; } else if (!sess && remOk() && ui.screen === 'home') ui.screen = 'parentCode'; }
 render(); setSync('ok');
 loadFeatures().then(() => { if (ui.screen === 'welcome' || ui.screen === 'parentSignIn' || (ui.screen === 'parent' && ui.ptab === 'settings')) render(); });
 if (isReal()) { if (profiles && profiles.familyName) ui.familyName = profiles.familyName; refreshProfiles(); if (sess) refresh(true); }
@@ -2709,6 +2815,9 @@ window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
 let lastTouch = Date.now();
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, touchActive, { passive: true, capture: true }));
+setInterval(checkAutoLock, 15000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkAutoLock(); });
 ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true }));
 setInterval(() => {
   const idle = Date.now() - lastTouch;
