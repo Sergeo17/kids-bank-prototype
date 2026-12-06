@@ -28,7 +28,13 @@ let dev = getJSON(DEVICE_KEY);            // { mode: 'demo' | 'real', v: 2, apiU
 // Devices set up for the old Apps Script bank (family code) start fresh.
 if (dev && dev.mode === 'real' && dev.v !== 2) { dev = null; setJSON(DEVICE_KEY, null); setJSON(SESSION_KEY, null); setJSON(PROFILES_KEY, null); }
 if (dev && dev.mode === 'demo' && dev.real && dev.real.v !== 2) { dev.real = null; setJSON(DEVICE_KEY, dev); }
+/* Demo is opt-in per version. A demo (or leftover local-only v17 data) from an older version never shows up as a family:
+   it is dropped once, and the device falls back to the real session it came from, or to the welcome screen. */
+const DEMO_V = 3, LEGACY_KEY = 'piggy-bank-legacy-v3';
+if (dev && dev.mode === 'demo' && dev.demoV !== DEMO_V) { dev = dev.real && dev.real.v === 2 ? dev.real : null; setJSON(DEVICE_KEY, dev); }
+if (!(dev && dev.mode === 'demo')) { try { if (!localStorage.getItem(LEGACY_KEY) || localStorage.getItem(KEY) || localStorage.getItem(KEY_OLD)) { localStorage.removeItem(KEY); localStorage.removeItem(KEY_OLD); localStorage.setItem(LEGACY_KEY, '1'); } } catch (e) {} }
 const isReal = () => !!(dev && dev.mode === 'real');
+const isDemo = () => !!(dev && dev.mode === 'demo' && dev.demoV === DEMO_V);
 const apiBase = () => (isReal() && dev.apiUrl) || API_OVERRIDE || API_URL;
 const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
 let sess = isReal() ? getJSON(SESSION_KEY) : null;   // { token, role, kid, parent, exp }
@@ -42,8 +48,8 @@ function profileState(p) {
   s.settings.choresOn = !!(p.features && p.features.chores); s.settings.giftsOn = !!(p.features && p.features.gifts); // so the welcome screen knows before anyone signs in
   return s;
 }
-let S = isReal() ? profileState(profiles) : load();
-const persist = () => { if (isReal()) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+let S = isDemo() ? load() : profileState(profiles);
+const persist = () => { if (!isDemo()) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 persist();
 
 const ui = { screen: dev ? 'home' : 'welcome', busy: false, dirty: false, setupApi: '', parentPick: null, kid: null, tab: 'home', parent: null, ptab: 'overview', pKid: null, stmt: null, pin: '', pinErr: '', more: {}, pMoney: { kid: null, action: 'deposit' }, projMode: 'save', weeklySave: null, charity: null, invite: '', signup: null, setupStep: '', inviteRec: null, familyName: '', identities: null, identLoading: false };
@@ -1957,7 +1963,7 @@ async function unlockParent() {
 function forgetDevice() {
   dev = null; sess = null; profiles = null; ui.familyName = ''; ui.identities = null;
   [DEVICE_KEY, SESSION_KEY, PROFILES_KEY, PASS_LEN_KEY, REMEMBER_KEY].forEach(k => setJSON(k, null)); rem = null;
-  S = load(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; ui.pKid = null; setSync('ok');
+  S = profileState(null); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; ui.pKid = null; setSync('ok');
 }
 async function refreshProfiles() {
   if (!isReal() || !dev.deviceToken) return;
@@ -2460,7 +2466,15 @@ const A = {
   async revokePDev(el) { const mine = rem && el.dataset.id === rem.rid; await api('revokeParentDevice', { args: { id: el.dataset.id } }); if (mine) { clearRemember(); closeSheet(); toast('This device is no longer remembered. Sign in with Google next time.'); return; } toast('Device revoked'); pDevListSheet(); return true; },
   signOutAllAsk() { sheet(`<div class="sheet-h"><b>Sign out everywhere?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p>Every device you remembered will need Google again, including this one.</p><div class="actions"><button class="btn danger" data-act="signOutAll">Sign out everywhere</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
   async signOutAll() { await api('signOutEverywhere'); clearRemember(); sess = null; setJSON(SESSION_KEY, null); ui.identities = null; ui.parent = null; ui.pKid = null; closeSheet(); try { S = profileState(profiles); } catch (e) {} ui.screen = 'parentSignIn'; toast('Signed out everywhere'); },
-  useDemo() { closeSheet(); const real = isReal() ? { ...dev, real: undefined } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', real }; setJSON(DEVICE_KEY, dev); sess = null; S = load(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
+  leaveDemo() {
+    closeSheet(); const real = dev && dev.real;
+    try { localStorage.removeItem(KEY); localStorage.removeItem(KEY_OLD); } catch (e) {}
+    sess = null; setJSON(SESSION_KEY, null); ui.kid = null; ui.parent = null; ui.pKid = null; ui.parentPick = null; ui.pin = ''; ui.pinErr = ''; ui.tour = null;
+    if (real && real.v === 2 && real.mode === 'real') { dev = { ...real }; setJSON(DEVICE_KEY, dev); profiles = getJSON(PROFILES_KEY); S = profileState(profiles); ui.screen = 'home'; refreshProfiles(); }
+    else { dev = null; setJSON(DEVICE_KEY, null); profiles = null; S = profileState(null); ui.screen = 'welcome'; }
+    setSync('ok'); toast('Left the demo');
+  },
+  useDemo() { closeSheet(); const real = isReal() ? { ...dev, real: undefined } : (dev && dev.real) || null; if (sess) A.home(); dev = { mode: 'demo', demoV: DEMO_V, real }; setJSON(DEVICE_KEY, dev); sess = null; S = freshState(); persist(); ui.screen = 'home'; setSync('ok'); toast('Demo mode — pretend money 🧪'); },
   useReal() { closeSheet(); if (!dev || !dev.real) return A.setupDevice(); dev = { mode: 'real', ...dev.real }; setJSON(DEVICE_KEY, dev); profiles = getJSON(PROFILES_KEY); S = profileState(profiles); ui.kid = null; ui.parent = null; ui.screen = 'home'; refreshProfiles(); },
   setupDevice() { closeSheet(); stopScan(); ui.screen = 'welcome'; ui.kid = null; ui.parent = null; },
   backSettings() { stopPairClock(); ui.screen = 'parent'; ui.ptab = 'settings'; ui.pair = null; },
@@ -2768,8 +2782,14 @@ function syncFeatures() {
   const f = { chores: S.settings.choresOn === true, gifts: S.settings.giftsOn === true }, o = profiles.features || {};
   if (o.chores !== f.chores || o.gifts !== f.gifts) { profiles.features = f; setJSON(PROFILES_KEY, { ...profiles, familyName: ui.familyName }); }
 }
+function syncDemoBanner() {
+  let b = document.getElementById('demo-banner');
+  if (!isDemo()) { if (b) b.remove(); document.body.classList.remove('demo-on'); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'demo-banner'; b.setAttribute('role', 'status'); b.innerHTML = '<span>🧪 Demo — pretend money</span><button type="button" data-act="leaveDemo">Leave demo</button>'; document.body.prepend(b); }
+  document.body.classList.add('demo-on');
+}
 function render() {
-  syncFeatures();
+  syncFeatures(); syncDemoBanner();
   if (ui.ptab === 'chores' && !E.choresOn(S)) ui.ptab = 'overview';
   if (ui.screen === 'board' && !E.choresOn(S)) { ui.screen = 'home'; ui.boardMode = false; ui.board = null; }
   applyEmojiOverrides();
