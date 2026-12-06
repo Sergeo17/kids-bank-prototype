@@ -138,7 +138,7 @@ console.log('chart/projection tests passed');
   const giveBefore = E.giveBalance(a, 'cora');
   E.decideDonate(a, d1.id, true, 'Sergio');
   assert.equal(E.balance(a, 'cora', 'spend'), spendBefore);
-  assert.equal(E.giveBalance(a, 'cora'), giveBefore - 2000);
+  assert.equal(E.giveBalance(a, 'cora'), giveBefore); // held when requested
   assert.equal(d1.matchCents, 1500);
   assert.match(E.donationCaption(d1, 'Sergio'), /You gave \$20\.00 \+ Sergio matched \$15\.00 = \$35\.00 to National Park Foundation/);
   // second donate uses remaining parent give, no kid money left → match 0

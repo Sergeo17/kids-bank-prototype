@@ -98,7 +98,7 @@ export const enrichCharity = (c) => {
 };
 export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 200, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
   // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
-  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 100 });
+  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 100 });
 
 export function newState(today) {
   return {
@@ -146,8 +146,10 @@ export const DEPOSIT_TYPES = {
 };
 export const WITHDRAW_TYPES = {
   store: { label: 'Covered at the store', emoji: '🛒' },
-  apple: { label: 'Apple Cash payout', emoji: '⌚' },
+  apple: { label: 'Apple Cash payout', emoji: '⌚' }, // kept only so old history keeps its label; not offered (see applePayoutOn)
 };
+/** What a parent can log by hand today. Apple Cash payout is behind the settings flag applePayoutOn (default off). */
+export const withdrawTypes = s => Object.fromEntries(Object.entries(WITHDRAW_TYPES).filter(([k]) => k !== 'apple' || (s && s.settings && s.settings.applePayoutOn === true)));
 
 export function deposit(s, { kid, bucket, type, cents, note = '', by }) {
   posCents(cents); const t = DEPOSIT_TYPES[type] || err('Pick a deposit type.');
@@ -155,45 +157,62 @@ export function deposit(s, { kid, bucket, type, cents, note = '', by }) {
   return addTx(s, { kid, bucket, cat: 'deposit', type, cents, label, emoji: t.emoji, note, by });
 }
 export function withdraw(s, { kid, bucket, type, cents, note = '', by }) {
-  posCents(cents); const t = WITHDRAW_TYPES[type] || err('Pick a withdrawal type.');
+  posCents(cents); const t = withdrawTypes(s)[type] || err(type === 'apple' ? 'Apple Cash payouts are not available yet.' : 'Pick a withdrawal type.');
   if (cents > balance(s, kid, bucket)) err('That is more than the ' + bucket + ' balance (' + fmt(balance(s, kid, bucket)) + ').');
   return addTx(s, { kid, bucket, cat: 'spend', type, cents: -cents, label: t.label, emoji: t.emoji, note, by });
 }
 
-// ---- Cash withdrawals from Spend (v18) ------------------------------------------
-// Taking money out of Spend is a bank withdrawal, like an ATM: the money leaves Spend at once and a parent hands over the cash.
-// Statuses: out (cash still to hand over) -> handed, or undone (refunded after a mistake).
+// ---- Withdrawals from Spend (v18): two ways, "Cash" or "Buy something" ---------------------------------------------
+// Either way the money leaves Spend at once, like an ATM. Cash: a parent hands over real money. Buy: a parent buys the thing.
+// Statuses: out (still to hand over / to buy) -> handed (handed over / bought), or undone (refunded after a mistake).
 // Legacy 'spend requests' (pending/approved/declined) are kept readable; any still pending are converted by settleLegacySpend.
-export const WITHDRAWAL_STATUS_LABEL = { out: 'Cash to pick up', handed: 'Handed over', undone: 'Undone' };
-export function withdrawCash(s, { kid, cents, what = '' }) {
+export const WITHDRAW_METHODS = {
+  cash: { label: 'Cash', emoji: '💵', blurb: who => 'Get real money from ' + who },
+  buy: { label: 'Buy something', emoji: '🛍️', blurb: who => who + ' buys it for you with your money' },
+};
+export const withdrawalMethod = r => (r && r.method === 'buy' ? 'buy' : 'cash');
+/** One wording for receipts, statements and history. who = what the kid calls the parent (Dad). */
+export const WITHDRAWAL_STATUS_LABEL = { out: 'Cash to pick up', handed: 'Cash handed over', undone: 'Put back in Spend' };
+export function withdrawalStatusText(r, who = 'a parent') {
+  if (r.status === 'undone') return 'Put back in Spend';
+  if (withdrawalMethod(r) === 'buy') return r.status === 'handed' ? 'Bought' : 'Waiting for ' + who + ' to buy';
+  return r.status === 'handed' ? 'Cash handed over' : 'Cash to pick up';
+}
+export const withdrawalKindText = r => (withdrawalMethod(r) === 'buy' ? 'Buy something, from Spend' : 'Cash withdrawal from Spend');
+function makeWithdrawal(s, { kid, cents, what, method }) {
   if (!s.kids[kid]) err('Pick who is taking money out.');
   posCents(cents); what = String(what || '').trim().slice(0, 40);
+  if (method === 'buy' && !what) err('Tell us what you want to buy.');
   const bal = balance(s, kid, 'spend');
   if (cents > bal) err('You only have ' + fmt(bal) + ' in Spend.');
-  const rid = id(s);
-  const tx = addTx(s, { kid, bucket: 'spend', cat: 'spend', type: 'withdrawal', cents: -cents, label: what || 'Cash withdrawal', emoji: '🏧', note: what ? 'Cash withdrawal' : '', by: kidName(s, kid), reqId: rid });
-  const r = { id: rid, kind: 'withdrawal', kid, cents, what, day: s.today, status: 'out', txId: tx.id };
+  const rid = id(s), buy = method === 'buy';
+  const tx = addTx(s, { kid, bucket: 'spend', cat: 'spend', type: 'withdrawal', cents: -cents, label: what || 'Cash withdrawal', emoji: buy ? '🛍️' : '🏧', note: buy ? 'Parent buys it' : (what ? 'Cash withdrawal' : ''), by: kidName(s, kid), reqId: rid });
+  const r = { id: rid, kind: 'withdrawal', method: buy ? 'buy' : 'cash', kid, cents, what, day: s.today, status: 'out', txId: tx.id };
   s.requests.push(r);
   return { ...r, receipt: withdrawalReceipt(s, r) };
 }
+export function withdrawCash(s, { kid, cents, what = '' }) { return makeWithdrawal(s, { kid, cents, what, method: 'cash' }); }
+export function withdrawBuy(s, { kid, cents, what = '' }) { return makeWithdrawal(s, { kid, cents, what, method: 'buy' }); }
 export const withdrawals = (s, kid) => s.requests.filter(r => r.kind === 'withdrawal' && (!kid || r.kid === kid));
-export const cashToHandOver = (s, kid) => withdrawals(s, kid).filter(r => r.status === 'out');
+export const cashToHandOver = (s, kid) => withdrawals(s, kid).filter(r => r.status === 'out' && withdrawalMethod(r) === 'cash');
+export const thingsToBuy = (s, kid) => withdrawals(s, kid).filter(r => r.status === 'out' && withdrawalMethod(r) === 'buy');
 export function withdrawalReceipt(s, r) {
-  return { id: r.id, kid: r.kid, name: kidName(s, r.kid), cents: r.cents, what: r.what || '', day: r.day, status: r.status, balanceAfterCents: balance(s, r.kid, 'spend') };
+  return { id: r.id, kid: r.kid, name: kidName(s, r.kid), cents: r.cents, what: r.what || '', method: withdrawalMethod(r), day: r.day, status: r.status, balanceAfterCents: balance(s, r.kid, 'spend') };
 }
 const findWithdrawal = (s, rid) => { const r = s.requests.find(x => x.id === rid && x.kind === 'withdrawal'); if (!r) err('That withdrawal was not found.'); return r; };
-/** A parent has handed over the cash. Safe to tap twice. */
+/** A parent has handed over the cash (or bought the thing). Safe to tap twice. */
 export function handOver(s, rid, by) {
   const r = findWithdrawal(s, rid);
   if (r.status === 'handed') return r;
   if (r.status !== 'out') err('That withdrawal was undone.');
   r.status = 'handed'; r.decidedBy = by; r.decidedDay = s.today; return r;
 }
+export const markBought = handOver;
 /** For mistakes: put the money back in Spend. Safe to tap twice. */
 export function undoWithdrawal(s, rid, by, note = '') {
   const r = findWithdrawal(s, rid);
   if (r.status === 'undone') return r;
-  addTx(s, { kid: r.kid, bucket: 'spend', cat: 'spend', type: 'withdrawal-undo', cents: r.cents, label: 'Withdrawal undone', emoji: '↩️', note: (r.what ? r.what + ' · ' : '') + 'Put back by ' + by, by, reqId: r.id });
+  addTx(s, { kid: r.kid, bucket: 'spend', cat: 'spend', type: 'withdrawal-undo', cents: r.cents, label: 'Put back in Spend', emoji: '↩️', note: (r.what ? r.what + ' · ' : '') + 'Put back by ' + by, by, reqId: r.id });
   r.status = 'undone'; r.decidedBy = by; r.decidedDay = s.today; r.note = String(note || ''); return r;
 }
 /** Old API/iOS name: now takes the money out right away. */
@@ -257,7 +276,10 @@ export function spendToSave(s, { kid, cents }) {
 }
 
 // ---- Goals & allowance split ---------------------------------------------
-export function addGoal(s, { kid, name, cents, emoji }) { posCents(cents); name = String(name || '').trim(); if (!name) err('Name your goal.'); const g = { id: id(s), kid, name, cents, emoji: emoji || '⭐', created: s.today }; s.goals.push(g); return g; }
+const goalBg = v => (/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v).toLowerCase() : '');
+export function addGoal(s, { kid, name, cents, emoji, bg }) { posCents(cents); name = String(name || '').trim().slice(0, 40); if (!name) err('Name your goal.'); const g = { id: id(s), kid, name, cents, emoji: String(emoji || '⭐').slice(0, 8), bg: goalBg(bg), created: s.today }; s.goals.push(g); return g; }
+/** Change a goal's look (emoji and/or card color). Kids can only touch their own goals; the caller checks who is asking. */
+export function styleGoal(s, { id: gid, emoji, bg }) { const g = s.goals.find(x => x.id === gid); if (!g) err('That goal was not found.'); if (emoji !== undefined) g.emoji = String(emoji || '⭐').slice(0, 8); if (bg !== undefined) g.bg = goalBg(bg); return g; }
 export function removeGoal(s, gid) { s.goals = s.goals.filter(g => g.id !== gid); }
 export function setSplit(s, kid, pct) { s.kids[kid].savePct = Math.max(0, Math.min(100, Math.round(pct))); }
 export const KID_EMOJIS = ['🦄','🦊','🐱','🐶','🐻','🐼','🐨','🦁','🐯','🐸','🐵','🐰','🐮','🐙','🦋','🐝','🐢','🐬','🐳','🐧','🦉','🐤','🌸','🌈','⭐','🌙','🎈','🎀','⚽','🎮','🎨','📚','🎵','🍕','🍦','🍓','🚀'];
@@ -270,12 +292,12 @@ export function setKidEmoji(s, kid, emoji) {
 export const allowanceSplit = (s, kid) => { const a = allowanceFor(s, kid); const save = roundDiv(a * s.kids[kid].savePct, 100); return { save, spend: a - save }; };
 export const nextAllowanceDay = s => { let d = s.today + 1; while (dow(d) !== s.settings.allowanceDow) d++; return d; };
 
-export const SETTING_LIMITS = { allowanceCents: [0, 50000], allowanceDow: [0, 6], allowanceHour: [0, 23], spendAprBps: [0, 3000], saveTeaserBps: [0, 2000], saveAfterBps: [0, 2000], teaserCapCents: [0, 10000000], coolingDays: [0, 90], matchBps: [0, 20000], matchCapCents: [0, 1000000], teamBonusPct: [0, 100], choreDefaultCents: [1, 50000] };
+export const SETTING_LIMITS = { allowanceCents: [0, 50000], allowanceDow: [0, 6], allowanceHour: [0, 23], spendAprBps: [0, 3000], saveTeaserBps: [0, 2000], saveAfterBps: [0, 2000], teaserCapCents: [0, 10000000], coolingDays: [0, 90], matchBps: [0, 50000], matchCapCents: [0, 1000000], teamBonusPct: [0, 100], choreDefaultCents: [1, 50000] };
 export function validateSettings(n, kids) {
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     if (!Number.isInteger(n[k]) || n[k] < lo || n[k] > hi) err('Check “' + k + '”: it should be a whole number from ' + lo + ' to ' + hi + '.');
   }
-  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals', 'teamBonusOn', 'choresOn', 'giftsOn']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
+  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals', 'teamBonusOn', 'choresOn', 'giftsOn', 'kidPhotosOn']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
   const ka = n.kidAllowance;
   if (!ka || typeof ka !== 'object' || Array.isArray(ka)) err('Per-kid allowance must be a list.');
   for (const [kid, c] of Object.entries(ka)) {
@@ -357,7 +379,7 @@ export function statement(s, kid, key) {
       sibling: sum(t => t.cat === 'sibling'),
       giftIn: sum(t => t.cat === 'gift-in'),
       giftOut: sum(t => t.cat === 'gift-out'),
-      donated: sum(t => t.cat === 'donate'),
+      donated: sum(t => t.cat === 'donate' || t.cat === 'donate-return'),
     };
     r.closing = opening + r.deposits + r.spending + r.interest + r.moved + r.toGive + r.sibling + r.giftIn + r.giftOut + r.donated;
     const raw = opening + inM.reduce((a, t) => a + t.cents, 0);
@@ -394,7 +416,7 @@ export function seed(today) {
     84: () => { const r = withdrawCash(s, { kid: 'cora', cents: 350, what: 'Ice cream' }); handOver(s, r.id, 'Ashley'); },
     90: () => { withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'store', cents: 1000, note: 'Art supplies', by: 'Ashley' }); addGoal(s, { kid: 'amelia', name: 'Art kit', cents: 3500, emoji: '🎨' }); },
     100: () => spendToSave(s, { kid: 'cora', cents: 300 }),
-    104: () => withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'apple', cents: 500, note: 'Sent to Apple Cash (logged by hand)', by: 'Sergio' }),
+    104: () => withdraw(s, { kid: 'amelia', bucket: 'spend', type: 'store', cents: 500, note: 'Covered at the store (logged by hand)', by: 'Sergio' }),
     70: () => { addToGive(s, { kid: 'amelia', cents: 2000, by: 'Ashley' }); addToGive(s, { kid: 'cora', cents: 1500, by: 'Sergio' }); },
     82: () => { siblingSend(s, { from: 'amelia', to: 'cora', cents: 200, note: 'Thanks for sharing stickers' }); },
     95: () => { addGiftEnvelope(s, { kid: 'cora', forKid: 'amelia', occasion: "Amelia's birthday", cents: 2000, by: 'Sergio' }); },
@@ -568,6 +590,7 @@ export function giveSplit(s, kid) {
     if (t.cat === 'give-in' && (t.source === 'kid' || t.source === 'chore')) k += t.cents;
     else if (t.cat === 'give-in' && t.source === 'parent') p += t.cents;
     else if (t.cat === 'donate') { k -= (t.kidCents || 0); p -= (t.parentGiveCents || 0); }
+    else if (t.cat === 'donate-return') { k += (t.kidCents || 0); p += (t.parentGiveCents || 0); }
   }
   return { fromKid: k, fromParent: p, total: k + p };
 }
@@ -597,11 +620,85 @@ export function matchEstimate(s, kid, kidCents, day = s.today) {
   const cap = s.settings.matchCapCents || 0;
   return cap > 0 ? Math.min(raw, Math.max(0, cap - matchUsedInMonth(s, kid, day))) : raw;
 }
-export function donationCaption(d, who) {
-  const bits = ['You gave ' + fmt(d.kidCents || 0)];
-  if (d.parentGiveCents) bits.push(fmt(d.parentGiveCents) + ' from your Give envelope');
-  if (d.matchCents) bits.push((who || d.donatedBy || 'a parent') + ' matched ' + fmt(d.matchCents));
+/**
+ * THE one computation for a donation: how much comes from the kid's own money, from family money already in Give, and what the
+ * parent match adds. Used when the kid asks (preview + stored estimate), on the parent's approval card, and when the parent says
+ * yes (the ledger), so what anyone is shown is exactly what is booked.
+ */
+export function donationPlan(s, { kid, cents }) {
+  const split = giveSplit(s, kid);
+  const kidCents = Math.max(0, Math.min(cents, split.fromKid)), parentGiveCents = cents - kidCents;
+  const matchCents = matchEstimate(s, kid, kidCents);
+  return { cents, kidCents, parentGiveCents, matchCents, total: cents + matchCents, giveTotal: split.total };
+}
+/** Plain-words version of the current match rule, e.g. "adds $2 for every $1 Cora gives (up to $20 a month)". */
+export function matchRuleText(s, { who = 'A parent', kidName: kn = 'your kid', voice = 'third' } = {}) {
+  const b = s.settings.matchBps || 0, cap = s.settings.matchCapCents || 0;
+  if (!b) return voice === 'you' ? 'You are not matching donations right now' : 'Nobody is matching donations right now';
+  const per = fmt(roundDiv(100 * b, 10000));
+  return (voice === 'you' ? 'You add ' : who + ' adds ') + per + ' for every $1 ' + kn + ' gives' + (cap ? ' (up to ' + fmt(cap) + ' a month)' : '');
+}
+/**
+ * One sentence about a donation for whoever is reading. audience: 'kid' (You gave $5 + Dad added $10), 'parent' (Cora gave $5, you add $10),
+ * 'coparent' (Cora gave $5 + Sergio added $10). Legacy call donationCaption(d, 'Sergio') means the kid voice.
+ */
+export function donationCaption(d, opt) {
+  const legacy = typeof opt === 'string' || opt == null;
+  const o = legacy ? { matcher: opt } : opt;
+  const aud = legacy ? 'kid' : (o.audience || 'kid'), pending = !legacy && (d.status === 'pending' || o.pending);
+  const kn = o.kidName || 'Your kid', matcher = o.matcher || d.donatedBy || 'a parent';
+  const bits = [(aud === 'kid' ? 'You gave ' : kn + (pending ? ' wants to give ' : ' gave ')) + fmt(d.kidCents || 0)];
+  if (d.parentGiveCents) bits.push(fmt(d.parentGiveCents) + ' from family Give money');
+  if (d.matchCents) {
+    const m = fmt(d.matchCents);
+    if (legacy) bits.push(matcher + ' matched ' + m);
+    else if (aud === 'parent') bits.push(pending ? 'you’ll add ' + m : 'you added ' + m);
+    else bits.push(matcher + (pending ? ' will add ' : ' added ') + m);
+  }
   return bits.join(' + ') + ' = ' + fmt((d.cents || 0) + (d.matchCents || 0)) + ' to ' + d.charityName;
+}
+/**
+ * Audience-aware copy. ONE place for the sentences that change with who is reading.
+ * audience: 'kid' (talks to the kid: "you", "Dad"), 'parent' (talks to the parent about the kid: "Cora", "you"),
+ * 'coparent' (the other parent: names both, never "you" for the kid).  d.who = what the kid calls the parent (Dad),
+ * d.by = the real name of the parent who acted, d.kidName = the kid.
+ */
+export const AUDIENCES = ['kid', 'parent', 'coparent'];
+export const COPY_EVENTS = ['withdrawStatus', 'withdrawKind', 'withdrawDone', 'withdrawUndone', 'donationAsk', 'donationDone', 'donationNo', 'matchRule', 'moveDone', 'moveWait', 'moveCancelled', 'waitingOn'];
+export function say(event, audience, d = {}) {
+  const aud = AUDIENCES.includes(audience) ? audience : 'kid';
+  const kn = d.kidName || 'Your kid', who = d.who || 'a parent', by = d.by || 'A parent';
+  const buy = d.method === 'buy', money = d.cents != null ? fmt(d.cents) : '';
+  const poss = aud === 'kid' ? 'your' : kn + '’s';
+  switch (event) {
+    case 'withdrawStatus': {
+      if (d.status === 'undone') return 'Put back in ' + (aud === 'kid' ? 'your' : kn + '’s') + ' Spend';
+      if (d.status === 'handed') {
+        if (aud === 'kid') return buy ? who + ' bought it' : who + ' handed over your cash';
+        if (aud === 'parent') return buy ? 'Bought for ' + kn : 'Cash handed over to ' + kn;
+        return buy ? by + ' bought it for ' + kn : by + ' handed over ' + kn + '’s cash';
+      }
+      if (aud === 'kid') return buy ? 'Waiting for ' + who + ' to buy' : 'Cash to pick up from ' + who;
+      if (aud === 'parent') return buy ? 'Buy this for ' + kn : 'Cash to hand over to ' + kn;
+      return buy ? kn + ' is waiting for something to be bought' : kn + ' is waiting for cash';
+    }
+    case 'withdrawKind': return buy ? 'Buy something, from Spend' : 'Cash withdrawal from Spend';
+    case 'withdrawDone': return aud === 'kid' ? (buy ? 'Your request is in. ' + who + ' will buy it.' : 'Ask ' + who + ' for your cash. It shows up on the list.') : (buy ? kn + ' wants ' + (d.what ? 'to buy ' + d.what : 'something bought') + ' (' + money + ').' : kn + ' took out ' + money + '. It is on the cash to hand over list.');
+    case 'withdrawUndone': return aud === 'kid' ? money + ' is back in your Spend.' : money + ' is back in ' + kn + '’s Spend.';
+    case 'donationAsk': {
+      const pend = { ...d, status: 'pending' };
+      if (aud === 'kid') return 'You asked to give ' + money + ' to ' + d.charityName + '.' + (d.matchCents ? ' ' + who + ' may add ' + fmt(d.matchCents) + '.' : '');
+      return kn + ' wants to give ' + fmt(d.kidCents != null ? d.kidCents + (d.parentGiveCents || 0) : d.cents || 0) + ' to ' + d.charityName + '.' + (d.matchCents ? (aud === 'parent' ? ' You’ll add ' : ' ' + by + ' will add ') + fmt(d.matchCents) + ' match.' : '');
+    }
+    case 'donationDone': return donationCaption(d, { audience: aud, kidName: kn, matcher: aud === 'kid' ? who : by });
+    case 'donationNo': return aud === 'kid' ? who + ' said not now. Your money stays in Give.' : (aud === 'parent' ? 'You said not now. ' : by + ' said not now. ') + kn + '’s money stays in Give.';
+    case 'matchRule': return matchRuleText(d.s || { settings: { matchBps: d.matchBps || 0, matchCapCents: d.matchCapCents || 0 } }, { who: aud === 'kid' ? who : (aud === 'parent' ? 'You' : by), kidName: aud === 'kid' ? 'you' : kn, voice: 'third' }).replace(/^You adds/, 'You add').replace(/ you gives/, ' you give');
+    case 'moveDone': return aud === 'kid' ? 'Moved ' + money + ' from ' + d.from + ' to ' + d.to : 'Moved ' + money + ' for ' + kn + ' from ' + d.from + ' to ' + d.to;
+    case 'moveWait': return aud === 'kid' ? money + ' is locked in Save for ' + d.days + ' days, then it can move to Spend' : money + ' of ' + kn + '’s Save is waiting ' + d.days + ' days before it can move to Spend';
+    case 'moveCancelled': return aud === 'kid' ? 'You kept ' + money + ' in Save' : kn + ' keeps ' + money + ' in Save';
+    case 'waitingOn': return aud === 'kid' ? 'Waiting for ' + who : 'Waiting for ' + (aud === 'parent' ? 'you' : by);
+    default: return '';
+  }
 }
 export function requestDonate(s, { kid, charityId, cents, fromBucket }) {
   if (s.settings.giveOn === false) err('The Give jar is turned off.');
@@ -610,24 +707,59 @@ export function requestDonate(s, { kid, charityId, cents, fromBucket }) {
   const from = fromBucket || 'give';
   if (from === 'spend' || from === 'save') moveToGive(s, { kid, fromBucket: from, cents });
   else if (from !== 'give') err('Pick Spend, Save, or Give.');
-  const split = giveSplit(s, kid);
-  if (cents > split.total) err('You have ' + fmt(split.total) + ' in Give.');
-  const kidCents = Math.min(cents, split.fromKid), parentGiveCents = cents - kidCents;
-  const matchCents = matchEstimate(s, kid, kidCents);
-  const d = { id: id(s), kid, charityId: ch.id, charityName: ch.name, charityEmoji: ch.emoji, cents, kidCents, parentGiveCents, matchCents, status: 'pending', day: s.today };
+  const plan = donationPlan(s, { kid, cents });
+  if (cents > plan.giveTotal) err('You have ' + fmt(plan.giveTotal) + ' in Give.');
+  const { kidCents, parentGiveCents, matchCents } = plan;
+  // The money is HELD right away (taken out of Give) so it can't be spent twice. The match is only booked when a parent says yes.
+  const d = { id: id(s), kid, charityId: ch.id, charityName: ch.name, charityEmoji: ch.emoji, cents, kidCents, parentGiveCents, matchCents, status: 'pending', day: s.today, held: true };
+  addTx(s, { kid, bucket: 'give', cat: 'donate', type: 'donate', cents: -cents, kidCents, parentGiveCents, label: ch.name, emoji: ch.emoji || '💛', note: 'Waiting for a parent', by: kidName(s, kid), charityId: ch.id, donationId: d.id });
   s.donations.push(d); return d;
+}
+/** The numbers for a donation that is waiting, live: a held request keeps its split, the match is worked out now. */
+export function donationPlanFor(s, d) {
+  if (!d.held) return donationPlan(s, { kid: d.kid, cents: d.cents });
+  const matchCents = matchEstimate(s, d.kid, d.kidCents);
+  return { cents: d.cents, kidCents: d.kidCents, parentGiveCents: d.parentGiveCents, matchCents, total: d.cents + matchCents, giveTotal: giveSplit(s, d.kid).total };
 }
 export function decideDonate(s, did, donate, by) {
   const d = (s.donations || []).find(x => x.id === did); if (!d || d.status !== 'pending') err('That donation was already handled.');
-  if (!donate) { d.status = 'cancelled'; d.donatedDay = s.today; d.donatedBy = by; return d; }
-  const split = giveSplit(s, d.kid);
-  if (d.cents > split.total) err('Not enough in Give anymore (' + fmt(split.total) + ').');
-  d.kidCents = Math.min(d.cents, split.fromKid);
-  d.parentGiveCents = d.cents - d.kidCents;
-  d.matchCents = matchEstimate(s, d.kid, d.kidCents);
+  if (!donate) {
+    d.status = 'cancelled'; d.donatedDay = s.today; d.donatedBy = by; d.matchCents = 0;
+    if (d.held) addTx(s, { kid: d.kid, bucket: 'give', cat: 'donate-return', type: 'donate-return', cents: d.cents, kidCents: d.kidCents, parentGiveCents: d.parentGiveCents, label: 'Returned to Give', emoji: '↩️', note: d.charityName + ' · returned by ' + by, by, charityId: d.charityId, donationId: d.id });
+    return d;
+  }
+  if (d.held) {
+    const plan = donationPlanFor(s, d);
+    d.matchCents = plan.matchCents; d.status = 'donated'; d.donatedDay = s.today; d.donatedBy = by;
+    return d;
+  }
+  const plan = donationPlan(s, { kid: d.kid, cents: d.cents });
+  if (d.cents > plan.giveTotal) err('Not enough in Give anymore (' + fmt(plan.giveTotal) + ').');
+  d.kidCents = plan.kidCents; d.parentGiveCents = plan.parentGiveCents; d.matchCents = plan.matchCents;
   d.status = 'donated'; d.donatedDay = s.today; d.donatedBy = by;
-  addTx(s, { kid: d.kid, bucket: 'give', cat: 'donate', type: 'donate', cents: -d.cents, kidCents: d.kidCents, parentGiveCents: d.parentGiveCents, matchCents: d.matchCents, label: d.charityName, emoji: d.charityEmoji || '💛', note: donationCaption(d, by), by, charityId: d.charityId, donationId: d.id });
+  addTx(s, { kid: d.kid, bucket: 'give', cat: 'donate', type: 'donate', cents: -d.cents, kidCents: d.kidCents, parentGiveCents: d.parentGiveCents, matchCents: d.matchCents, label: d.charityName, emoji: d.charityEmoji || '💛', note: donationCaption(d, { audience: 'coparent', kidName: kidName(s, d.kid), matcher: by }), by, charityId: d.charityId, donationId: d.id });
   return d;
+}
+/** A kid takes their own request back before a parent answers: the money returns to Give. */
+export function cancelDonate(s, did, kid, by) {
+  const d = (s.donations || []).find(x => x.id === did);
+  if (!d || d.kid !== kid) err('That donation was not found.');
+  return decideDonate(s, did, false, by);
+}
+export const MILESTONES = [1000, 2500, 5000, 10000, 25000, 50000, 100000];
+/** Everything a kid has given: lifetime totals (their part and the parent match kept apart), per charity, timeline, milestones. */
+export function givingSummary(s, kid) {
+  const all = (s.donations || []).filter(d => d.kid === kid).sort((a, b) => b.id - a.id);
+  const done = all.filter(d => d.status === 'donated');
+  const gave = done.reduce((a, d) => a + d.cents, 0), matched = done.reduce((a, d) => a + (d.matchCents || 0), 0);
+  const waiting = all.filter(d => d.status === 'pending').reduce((a, d) => a + d.cents, 0);
+  const by = new Map();
+  for (const d of done) { const r = by.get(d.charityId) || { charityId: d.charityId, name: d.charityName, emoji: d.charityEmoji, gave: 0, matched: 0, total: 0, count: 0 }; r.gave += d.cents; r.matched += d.matchCents || 0; r.total += d.cents + (d.matchCents || 0); r.count++; by.set(d.charityId, r); }
+  const total = gave + matched;
+  const reached = MILESTONES.filter(m => total >= m), next = MILESTONES.find(m => total < m) || null;
+  const status = d => d.status === 'pending' ? 'waiting' : d.status === 'donated' ? 'donated' : 'returned';
+  return { gave, matched, total, waiting, count: done.length, charities: [...by.values()].sort((a, b) => b.total - a.total), reached, next, nextLeft: next ? next - total : 0,
+    timeline: all.map(d => ({ id: d.id, charityId: d.charityId, name: d.charityName, emoji: d.charityEmoji, cents: d.cents, matchCents: d.status === 'donated' ? d.matchCents || 0 : 0, status: status(d), day: d.donatedDay != null && d.status !== 'pending' ? d.donatedDay : d.day, by: d.donatedBy })) };
 }
 // ---- Charity payouts: the parent pays on the charity's own site, then marks it paid ----
 // Where a parent pays. Every.org lets us prefill the amount (https://docs.every.org/docs/donate-link):
@@ -963,6 +1095,7 @@ export function migrate(s) {
   s.settings.charityExampleOnly = false;
   settleLegacySpend(s);
   if ((s.v || 0) < 5 && s.settings.spendAprBps === 1000) s.settings.spendAprBps = 200; // v18: Spend default 10% -> 2% a year
+  if (s.settings.kidPhotosOn === undefined) s.settings.kidPhotosOn = true;
   if ((s.v || 0) < 6) { if (s.settings.choresOn === undefined) s.settings.choresOn = false; if (s.settings.giftsOn === undefined) s.settings.giftsOn = false; }
   s.v = 6; return s;
 }
