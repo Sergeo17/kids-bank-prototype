@@ -48,8 +48,19 @@ code{background:var(--input-bg);border:2px dashed var(--pink);border-radius:8px;
 .key:active{background:var(--pink);color:#fff}.key-alt{background:transparent;box-shadow:none;color:var(--muted)}
 /* ---- shell ---- */
 .shell{padding:0 14px calc(104px + env(safe-area-inset-bottom))}
-.top{display:flex;align-items:center;gap:12px;padding:16px 4px 10px}
-.top div{flex:1;display:flex;flex-direction:column;min-width:0}.top b{font-size:1.25rem}.top small{color:var(--muted)}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;padding:12px 4px 10px;min-width:0}
+.top b{font-size:1.25rem;min-width:0}.top small{color:var(--muted)}
+.kid-top{flex-wrap:nowrap}
+.top-id{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;flex:1 1 auto}
+.top-title{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.top-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto;min-width:0}
+.top .icon-btn{width:40px;height:40px;padding:0;display:grid;place-items:center;flex:none;border-radius:50%;font-size:1.05rem;line-height:1}
+.switch-user{white-space:nowrap;flex:none;padding:8px 12px;font-size:.86rem}
+.switch-user .su-full{display:none}.switch-user .su-short{display:inline}
+@media(min-width:360px){.switch-user .su-full{display:inline}.switch-user .su-short{display:none}}
+@media(max-width:359px){.top .icon-btn{width:36px;height:36px}.top-actions{gap:4px}.switch-user{padding:7px 10px}}
+/* Leave room for the fixed ⚙️ on parent screens that still use it (not Settings). */
+.shell.parent:not(.on-settings) .top{padding-right:52px}
 .pill{background:var(--card);border-radius:999px;padding:8px 16px;font-weight:700;font-size:.9rem;box-shadow:var(--sh);color:var(--ink)}
 .tabs{position:fixed;left:0;right:0;bottom:0;background:var(--tabs-bg);backdrop-filter:blur(10px);display:flex;justify-content:center;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:2px solid var(--line);z-index:5}
 .tabs button{flex:1;max-width:170px;padding:6px 2px;border-radius:16px;font-size:.72rem;font-weight:700;color:var(--muted);position:relative;display:flex;flex-direction:column;align-items:center;gap:0}
@@ -310,9 +321,8 @@ body:has(#app.screen-parentCode) .gear { display: none; } /* kids have their own
 /* ---------- quieter parent home (v10) ---------- */
 .shell.parent{padding-bottom:calc(36px + env(safe-area-inset-bottom))}
 .shell.parent .top b{letter-spacing:-.03em}
-.parent-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:10px;row-gap:0}
-.parent-top .parent-date{grid-column:2 / -1;color:var(--muted);font-size:.82rem;font-weight:650;margin:1px 0 0;line-height:1.3}
-.pill.switch-kids{white-space:nowrap;font-size:.86rem;padding:8px 12px;flex-shrink:0}
+.parent-top{align-items:flex-start}
+.pill.switch-kids{white-space:nowrap;font-size:.86rem;padding:8px 12px;flex:none}
 .parent-total{padding:4px 0 6px}
 .parent-total small{font-weight:700}
 .pkid{padding:18px 16px 16px}
@@ -342,7 +352,7 @@ body:has(#app.screen-parentCode) .gear { display: none; } /* kids have their own
 
 button.pkid{width:100%;text-align:left;color:inherit;font:inherit;border:0;cursor:pointer;display:block}
 button.pkid:active{transform:scale(.985)}
-.parent-top .who-mini{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;min-width:0;grid-column:2 / -1;justify-self:start}
+.parent-top .who-mini{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;min-width:0}
 .parent-top .who-mini b{font-size:1.2rem;letter-spacing:-.03em;line-height:1.1}
 .shell.parent.peek{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
 .shell.parent.peek .tabs button.on{background:color-mix(in srgb,var(--c) 32%,var(--tab-mix))}
@@ -695,16 +705,14 @@ html[data-resolved=dark] .grab-cta{color:#04222a}
 .pdev-list .tx .btn.small{margin-left:auto;flex:none}
 .chips .chip-btn.on{background:var(--c,#1c5e66);color:#fff;border-color:transparent}
 
-.who-btn{display:flex;align-items:center;gap:8px;background:var(--card,#fff);border-radius:99px;padding:3px 12px 3px 3px;box-shadow:0 1px 4px rgba(0,0,0,.12);font:inherit;color:inherit;flex:none;max-width:48%}
+.who-btn{display:flex;align-items:center;gap:8px;background:var(--card,#fff);border-radius:99px;padding:3px 12px 3px 3px;box-shadow:0 1px 4px rgba(0,0,0,.12);font:inherit;color:inherit;flex:none;max-width:100%}
 .who-btn b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.who-btn .avatar{width:34px;height:34px;font-size:1.2rem}
-.top-date{flex:1;min-width:0}.top-date small{display:block;line-height:1.15}
+.who-btn .avatar{width:34px;height:34px;font-size:1.2rem;flex:none}
 .who-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .kid-pick.current{outline:3px solid var(--c);outline-offset:2px}
 .parent-pick small{font-weight:700}
 .sheet .who-grid{margin-top:6px}
 .top .pill{white-space:nowrap}
-@media (max-width:560px){.top-date{display:none}.top .who-btn{max-width:55%}}
 
 #demo-banner{position:sticky;top:0;z-index:60;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;background:#f2b705;color:#3b2d00;font-weight:800;font-size:.9rem;box-shadow:0 2px 6px rgba(0,0,0,.18)}
 #demo-banner button{background:#3b2d00;color:#fff;border-radius:99px;padding:5px 12px;font:inherit;font-size:.85rem;font-weight:800}
@@ -765,3 +773,15 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .ins-tile em{font-style:normal;color:var(--muted);font-size:.72rem}
 .ins-empty{color:var(--muted);text-align:center;padding:22px 8px;margin:0}
 .ins-cur[hidden]{display:none}
+
+/* Grow: allowance slider + extra save (what-if only) */
+.grow-card .l{display:block;font-weight:800;margin:4px 0 6px;line-height:1.3}
+.grow-amt{margin:0 0 4px;font-size:1.35rem;font-weight:900;letter-spacing:-.02em;color:var(--save-ink, var(--save))}
+.grow-amt b{font-size:1.4rem}
+.grow-total{margin:10px 0 14px;font-weight:750;line-height:1.35}
+.grow-extra{display:flex;flex-direction:column;gap:8px;margin:6px 0}
+.grow-extra .amt-in{max-width:10rem;font-size:1.15rem;font-weight:800}
+.grow-extra .chips{display:flex;flex-wrap:wrap;gap:6px}
+@media(min-width:700px){.grow-extra{flex-direction:row;flex-wrap:wrap;align-items:center}.grow-amt{font-size:1.5rem}}
+
+[data-tour=profile]{scroll-margin-top:72px}

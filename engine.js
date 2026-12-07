@@ -282,6 +282,15 @@ export function addGoal(s, { kid, name, cents, emoji, bg }) { posCents(cents); n
 export function styleGoal(s, { id: gid, emoji, bg }) { const g = s.goals.find(x => x.id === gid); if (!g) err('That goal was not found.'); if (emoji !== undefined) g.emoji = String(emoji || '⭐').slice(0, 8); if (bg !== undefined) g.bg = goalBg(bg); return g; }
 export function removeGoal(s, gid) { s.goals = s.goals.filter(g => g.id !== gid); }
 export function setSplit(s, kid, pct) { s.kids[kid].savePct = Math.max(0, Math.min(100, Math.round(pct))); }
+export const PARENT_EMOJIS = ['🙂','😊','😄','😎','🤓','😇','🤗','🤩','😌','🤠','🧑','👨','👩','🧔','👱','👴','👵','🦊','🐻','🐼','🦁','🐯','🐺','🦉','🐈','🐕','🐧','🐬','🐢','🌻','🌿','🍀','☕','📚','🎨','🎵','⚽','🚴','✈️','🌟','🌙','🌈','🏠'];
+export function setParentEmoji(s, parentId, emoji) {
+  if (!PARENT_EMOJIS.includes(emoji)) err('Pick a picture from the list.');
+  const p = (s.parents || []).find(x => x.id === parentId);
+  if (!p) err('Unknown parent.');
+  p.emoji = emoji;
+  return p;
+}
+
 export const KID_EMOJIS = ['🦄','🦊','🐱','🐶','🐻','🐼','🐨','🦁','🐯','🐸','🐵','🐰','🐮','🐙','🦋','🐝','🐢','🐬','🐳','🐧','🦉','🐤','🌸','🌈','⭐','🌙','🎈','🎀','⚽','🎮','🎨','📚','🎵','🍕','🍦','🍓','🚀'];
 export function setKidEmoji(s, kid, emoji) {
   emoji = String(emoji || '').trim();
@@ -497,15 +506,17 @@ export function interestByMonth(s, kid) {
   });
 }
 
-/** Project balances months ahead. contribute=false means interest only (no new deposits). weeklySaveCents overrides the Save share of allowance (Spend gets the rest). */
-export function project(s, kid, { months = 12, contribute = true, weeklySaveCents } = {}) {
+/** Project balances months ahead. contribute=false means interest only (no new deposits). weeklySaveCents overrides the Save share of allowance (Spend gets the rest). extraSaveCents is more the kid imagines putting in Save each allowance day (chores, gifts); it is not capped by the allowance. */
+export function project(s, kid, { months = 12, contribute = true, weeklySaveCents, extraSaveCents } = {}) {
   const allow = allowanceFor(s, kid);
   const cap = s.settings.teaserOn === false ? 0 : s.settings.teaserCapCents;
   let wSave = weeklySaveCents;
   if (wSave == null) wSave = allowanceSplit(s, kid).save;
   wSave = Math.max(0, Math.min(allow, Math.round(wSave)));
+  const extra = Math.max(0, Math.min(100000, Math.round(Number(extraSaveCents) || 0)));
   const wSpend = contribute ? (allow - wSave) : 0;
-  if (!contribute) wSave = 0;
+  if (!contribute) { wSave = 0; }
+  const wExtra = contribute ? extra : 0;
   let spend = balance(s, kid, 'spend'), save = balance(s, kid, 'save'), life = interestEarned(s, kid, 'save');
   const start = { spend, save, total: spend + save };
   const marks = [3, 6, 12].filter(n => n <= months).map(n => addMonths(s.today, n));
@@ -520,14 +531,15 @@ export function project(s, kid, { months = 12, contribute = true, weeklySaveCent
       const sv = roundDiv(Math.max(0, save) * rate, 10000);
       spend += sp; save += sv; life += sv; interest += sp + sv;
     }
-    if (contribute && dow(d) === s.settings.allowanceDow && allow > 0) {
-      spend += wSpend; save += wSave; added += wSpend + wSave;
+    if (contribute && dow(d) === s.settings.allowanceDow && (allow > 0 || wExtra > 0)) {
+      if (allow > 0) { spend += wSpend; save += wSave; added += wSpend + wSave; }
+      if (wExtra > 0) { save += wExtra; added += wExtra; }
     }
     const snap = { day: d, spend, save, total: spend + save, interest, added };
     for (let i = 0; i < marks.length; i++) if (d === marks[i]) horizons[[3, 6, 12].filter(n => n <= months)[i]] = snap;
     if (toYMD(d).d === 1 || d === endDay) series.push({ ...snap, month: series.length });
   }
-  return { start, horizons, series, weeklySave: contribute ? wSave : 0, weeklySpend: wSpend, contribute, interest, added };
+  return { start, horizons, series, weeklySave: contribute ? wSave : 0, weeklySpend: wSpend, weeklyExtra: wExtra, contribute, interest, added };
 }
 
 

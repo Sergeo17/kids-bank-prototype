@@ -54,7 +54,7 @@ let S = isDemo() ? load() : profileState(profiles);
 const persist = () => { if (!isDemo()) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 persist();
 
-const ui = { screen: dev ? 'home' : 'welcome', busy: false, dirty: false, setupApi: '', parentPick: null, kid: null, tab: 'home', parent: null, ptab: 'overview', pKid: null, stmt: null, pin: '', pinErr: '', more: {}, pMoney: { kid: null, action: 'deposit' }, projMode: 'save', weeklySave: null, charity: null, invite: '', signup: null, setupStep: '', inviteRec: null, familyName: '', identities: null, identLoading: false };
+const ui = { screen: dev ? 'home' : 'welcome', busy: false, dirty: false, setupApi: '', parentPick: null, kid: null, tab: 'home', parent: null, ptab: 'overview', pKid: null, stmt: null, pin: '', pinErr: '', more: {}, pMoney: { kid: null, action: 'deposit' }, projMode: 'save', weeklySave: null, extraSave: 0, charity: null, invite: '', signup: null, setupStep: '', inviteRec: null, familyName: '', identities: null, identLoading: false };
 try { ui.invite = (new URLSearchParams(location.search).get('invite') || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 11); } catch (e) {}
 if (ui.invite && !(isReal() && sess && sess.role === 'parent')) ui.screen = 'welcome';
 try { const su = getJSON('piggy-bank-signup-v1', sessionStorage); if (su && su.exp > Date.now()) { ui.signup = su; if (!sess) { ui.screen = 'setup'; ui.setupStep = 'family'; } } } catch (e) {}
@@ -65,6 +65,7 @@ const sister = kid => S.kids[E.siblingOf(S, kid)];
 const parentPeek = () => ui.screen === 'parent' && !!(ui.pKid && S.kids[ui.pKid]);
 const EMOJI_KEY = 'piggy-bank-emoji-v1';
 const KID_EMOJIS = E.KID_EMOJIS;
+const PARENT_EMOJIS = E.PARENT_EMOJIS;
 function emojiOverrides() { return getJSON(EMOJI_KEY) || {}; }
 function applyEmojiOverrides() {
   const o = emojiOverrides();
@@ -460,9 +461,16 @@ function inviteBlock(rec) {
 }
 // "Your name" + "What your kids call you" (Dad / Mom / Papa), used when creating the family, joining by invite, and in Settings.
 const KID_NAME_CHIPS = ['Dad', 'Mom', 'Papa', 'Mama'];
-function parentNameFields(name, kidName) {
+function parentEmojiPicker(cur, instant) {
+  const e = PARENT_EMOJIS.includes(cur) ? cur : '🙂';
+  const act = instant ? 'setParentEmoji' : 'pickParentEmoji';
+  return `<label>Your picture</label><div class="pick-emojis parent-emos" role="listbox" aria-label="Your picture">${PARENT_EMOJIS.map(x => `<button type="button" class="emo${x === e ? ' on' : ''}" data-act="${act}" data-e="${x}" aria-label="Choose ${x}"><span>${x}</span></button>`).join('')}<input type="hidden" name="emoji" value="${e}"></div>`;
+}
+function parentNameFields(name, kidName, emoji) {
+  const pic = parentEmojiPicker(emoji, false);
+
   const kn = String(kidName || '');
-  return `<label>Your name</label><input name="parentName" maxlength="40" autocomplete="name" value="${esc(name || '')}" placeholder="Your name" required>
+  return `${pic}<label>Your name</label><input name="parentName" maxlength="40" autocomplete="name" value="${esc(name || '')}" placeholder="Your name" required>
     <label>What your kids call you</label>
     <div class="chips kn-chips" role="group" aria-label="What your kids call you">${KID_NAME_CHIPS.map(c => `<button type="button" class="chip-btn${kn === c ? ' on' : ''}" data-act="knPick" data-v="${c}">${c}</button>`).join('')}<button type="button" class="chip-btn${kn && !KID_NAME_CHIPS.includes(kn) ? ' on' : ''}" data-act="knPick" data-v="">Other…</button></div>
     <input name="kidName" maxlength="20" autocomplete="off" value="${esc(kn)}" placeholder="Dad, Mom, Papa…" required>
@@ -699,7 +707,11 @@ function noticesBanner() {
 }
 function kidShell(inner) {
   const k = S.kids[ui.kid];
-  return `<div class="shell kid" style="--c:${k.color}"><header class="top"><button class="who-btn" data-act="switchUser" data-tour="k-who" aria-label="${esc(k.name)}. Switch user">${avatar(k)}<b>${esc(k.name)} <span aria-hidden="true">▾</span></b></button><div class="top-date"><small>${fmtDayLong(S.today)}</small></div><button class="pill tour-btn" data-act="startTour" data-id="kid" aria-label="Take the tour">❓</button><button class="pill" data-act="kidSettings" aria-label="Settings">⚙️</button><button class="pill" data-act="${ui.boardMode || kitchenOn() ? 'home' : 'switchUser'}">${ui.boardMode || kitchenOn() ? 'Done' : 'Switch user'}</button></header>
+  const board = ui.boardMode || kitchenOn();
+  return `<div class="shell kid" style="--c:${k.color}"><header class="top kid-top">
+    <div class="top-id"><button class="who-btn" data-act="switchUser" data-tour="k-who" aria-label="${esc(k.name)}. Switch user">${avatar(k)}<b>${esc(k.name)} <span aria-hidden="true">▾</span></b></button></div>
+    <div class="top-actions"><button class="pill icon-btn tour-btn" data-act="startTour" data-id="kid" aria-label="Take the tour">❓</button><button class="pill icon-btn" data-act="kidSettings" aria-label="Settings">⚙️</button><button class="pill switch-user" data-act="${board ? 'home' : 'switchUser'}"${board ? '' : ' aria-label="Switch user"'}>${board ? 'Done' : '<span class="su-full">Switch user</span><span class="su-short">Switch</span>'}</button></div>
+  </header>
   <div class="content">${inner}</div>
   ${kidTabs(k)}</div>`;
 }
@@ -892,14 +904,27 @@ function kidCharityDetail(k) {
     ${ch.url ? `<p class="fine">A parent can read more on the official site${host ? ` (${esc(host)})` : ''}. <button type="button" class="link" data-act="openCharitySite" data-url="${esc(ch.url)}">Open site</button></p>` : ''}`;
 }
 function weeklySaveFor(k) {
-  const cap = S.settings.allowanceCents;
+  const cap = E.allowanceFor(S, k.id);
   const v = ui.weeklySave == null ? E.allowanceSplit(S, k.id).save : ui.weeklySave;
-  return Math.max(0, Math.min(cap, v));
+  return Math.max(0, Math.min(cap, Math.round(v)));
+}
+function extraSaveFor() {
+  const v = ui.extraSave;
+  return Number.isInteger(v) && v > 0 ? Math.min(100000, v) : 0;
+}
+function paintGrow(k) {
+  const box = document.getElementById('proj-live');
+  if (box) box.innerHTML = projInner(k);
+  const allow = E.allowanceFor(S, k.id), w = weeklySaveFor(k), x = extraSaveFor(), dow = E.DOWS[S.settings.allowanceDow];
+  const amt = document.getElementById('grow-save-amt'); if (amt) amt.innerHTML = `<b>${fmt(w)}</b> to Save`;
+  const nums = document.querySelector('.grow-card .split-nums'); if (nums) nums.innerHTML = `<span class="sp">💸 Spend <b>${fmt(allow - w)}</b></span><span class="sv">🌱 Save <b>${fmt(w)}</b></span>`;
+  const lab = document.getElementById('grow-allow-note'); if (lab) lab.textContent = `That’s ${fmt(w)} of your ${fmt(allow)} allowance, every ${dow}.`;
+  const tot = document.getElementById('grow-week-total'); if (tot) tot.innerHTML = x ? `All together, that’s <b>${fmt(w + x)}</b> going into Save every ${dow} (${fmt(w)} from your allowance and ${fmt(x)} extra).` : `All together, that’s <b>${fmt(w)}</b> going into Save every ${dow}.`;
+  document.querySelectorAll('.grow-extra .chip-btn').forEach(b => b.classList.toggle('on', +b.dataset.v === x));
 }
 function projInner(k) {
-  const contribute = ui.projMode === 'save';
-  const wSave = weeklySaveFor(k);
-  const p = E.project(S, k.id, { months: 12, contribute, weeklySaveCents: contribute ? wSave : 0 });
+  const wSave = weeklySaveFor(k), extra = extraSaveFor();
+  const p = E.project(S, k.id, { months: 12, contribute: true, weeklySaveCents: wSave, extraSaveCents: extra });
   const cells = [3, 6, 12].map(n => {
     const h = p.horizons[n], grown = h.total - p.start.total;
     const label = n === 12 ? '1 year' : n + ' months';
@@ -907,38 +932,38 @@ function projInner(k) {
   }).join('');
   const year = p.horizons[12];
   const peek = parentPeek(), who = peek ? k.name : 'you', yours = peek ? k.name + "'s" : 'your';
-  const cap = contribute
-    ? `If ${who} keep${peek ? 's' : ''} putting <b>${fmt(wSave)} in Save</b> and <b>${fmt(S.settings.allowanceCents - wSave)} in Spend</b> every week, ${yours} ${fmt(p.start.total)} could grow to <b>${fmt(year.total)}</b> in a year, including about <b>${fmt(year.interest)}</b> interest.`
-    : `If no more money is added, interest could grow ${yours} ${fmt(p.start.total)} to <b>${fmt(year.total)}</b> in a year (about <b>${fmt(year.interest)}</b> interest).`;
-  return `${projLine(p.series, [p.horizons[3], p.horizons[6], p.horizons[12]])}<div class="horiz">${cells}</div><p class="est">This is only an estimate. It uses today's rules and assumes you don't spend from the bank.</p><p class="muted">${cap}</p>`;
+  const weekly = wSave + extra;
+  const how = extra ? `<b>${fmt(weekly)} in Save</b> every week (${fmt(wSave)} from allowance and ${fmt(extra)} extra)` : `<b>${fmt(wSave)} in Save</b> and <b>${fmt(E.allowanceFor(S, k.id) - wSave)} in Spend</b> every week`;
+  const cap = `If ${who} keep${peek ? 's' : ''} putting ${how}, ${yours} ${fmt(p.start.total)} could grow to <b>${fmt(year.total)}</b> in a year, including about <b>${fmt(year.interest)}</b> interest.`;
+  return `${projLine(p.series, [p.horizons[3], p.horizons[6], p.horizons[12]])}<div class="horiz">${cells}</div><p class="est">This is only an estimate. It uses today's rules and assumes you don't spend from the bank. Nothing here moves money yet.</p><p class="muted">${cap}</p>`;
 }
 function kidGrow(k) {
-  const contribute = ui.projMode === 'save';
-  const wSave = weeklySaveFor(k);
-  const src = E.moneySources(S, k.id);
-  const months = E.interestByMonth(S, k.id);
-  const yearInt = months.reduce((a, m) => a + m.cents, 0);
-  const slider = contribute ? `<label class="l">Each week, put this much in Save <b>${fmt(wSave)}</b></label>
-    <input class="slider" type="range" min="0" max="${S.settings.allowanceCents}" step="100" value="${wSave}" data-act="projSave" aria-label="Weekly amount to Save">
-    <div class="split-nums"><span class="sp">💸 Spend <b>${fmt(S.settings.allowanceCents - wSave)}</b></span><span class="sv">🌱 Save <b>${fmt(wSave)}</b></span></div>` : '';
+  const wSave = weeklySaveFor(k), extra = extraSaveFor(), allow = E.allowanceFor(S, k.id);
+  const dow = E.DOWS[S.settings.allowanceDow];
   const peek = parentPeek();
+  const yours = peek ? esc(k.name) + "'s" : 'your';
+  const extraVal = extra ? (extra / 100).toFixed(2) : '';
+  const chips = [0, 100, 200, 500, 1000].map(c => `<button type="button" class="chip-btn${extra === c ? ' on' : ''}" data-act="projExtraChip" data-v="${c}">${c === 0 ? 'None' : fmt(c)}</button>`).join('');
   return `<h2 class="h2">🔮 ${peek ? 'What will ' + esc(k.name) + "'s money grow to?" : 'What will my money grow to?'}</h2>
-  <section class="card">
-    <div class="proj-modes">
-      <button class="${contribute ? 'on' : ''}" data-act="projMode" data-m="save">${peek ? 'If she keeps saving' : 'If I keep saving my allowance'}</button>
-      <button class="${!contribute ? 'on' : ''}" data-act="projMode" data-m="stop">${peek ? 'If no more money is added' : 'If I stop adding money'}</button>
-    </div>
-    ${slider}
+  <section class="card grow-card">
+    <label class="l" for="grow-save">Each ${dow}, how much of ${yours} <b>${fmt(allow)}</b> allowance goes to Save?</label>
+    <p class="grow-amt" id="grow-save-amt"><b>${fmt(wSave)}</b> to Save</p>
+    <input id="grow-save" class="slider" type="range" min="0" max="${allow}" step="25" value="${wSave}" data-act="projSave" aria-valuemin="0" aria-valuemax="${allow}" aria-valuenow="${wSave}" aria-label="Allowance to Save each ${dow}">
+    <div class="split-nums"><span class="sp">💸 Spend <b>${fmt(allow - wSave)}</b></span><span class="sv">🌱 Save <b>${fmt(wSave)}</b></span></div>
+    <p class="fine" id="grow-allow-note">That’s ${fmt(wSave)} of your ${fmt(allow)} allowance, every ${dow}.</p>
+    <label class="l" for="grow-extra">Extra I want to save each ${dow}</label>
+    <p class="fine">From chores, gifts, or other money. This is only a what-if — it doesn’t move any money.</p>
+    <div class="grow-extra"><input id="grow-extra" class="amt-in" inputmode="decimal" enterkeyhint="done" name="extraSave" value="${extraVal}" placeholder="0.00" data-act="projExtra" aria-label="Extra to save each ${dow}, in dollars"><div class="chips">${chips}</div></div>
+    <p class="grow-total" id="grow-week-total">${extra ? `All together, that’s <b>${fmt(wSave + extra)}</b> going into Save every ${dow} (${fmt(wSave)} from your allowance and ${fmt(extra)} extra).` : `All together, that’s <b>${fmt(wSave)}</b> going into Save every ${dow}.`}</p>
     <div id="proj-live">${projInner(k)}</div>
   </section>
   <section class="card"><div class="card-h"><b>📈 ${peek ? esc(k.name) + "'s money over time" : 'All my money over time'}</b></div>
     <p class="muted">🧡 Spend sits on top of 💚 Save. The top of the stack is everything ${peek ? k.name + ' has' : 'you have'}.</p>
     ${balanceChart(E.balanceSeries(S, k.id))}</section>
   <section class="card"><div class="card-h"><b>🥧 ${peek ? 'Where ' + esc(k.name) + "'s money came from" : 'Where my money came from'}</b></div>
-    ${donutChart(src)}</section>
+    ${donutChart(E.moneySources(S, k.id))}</section>
   <section class="card"><div class="card-h"><b>🌱 Interest each month</b></div>
-    ${yearInt ? `<p class="quiet">Interest this year ${fmt(yearInt)}</p>` : ''}
-    ${interestBars(months)}</section>`;
+    ${(() => { const months = E.interestByMonth(S, k.id), yearInt = months.reduce((a, m) => a + m.cents, 0); return (yearInt ? `<p class="quiet">Interest this year ${fmt(yearInt)}</p>` : '') + interestBars(months); })()}</section>`;
 }
 function kidStmts(k) {
   if (ui.stmt) return viewStatement(k, ui.stmt);
@@ -1078,20 +1103,19 @@ document.addEventListener('pointerdown', e => { const pl = e.target.closest && e
 function parentShell(inner) {
   const onSet = ui.ptab === 'settings', onChores = ui.ptab === 'chores';
   const peekKid = !onSet && !onChores && ui.pKid && S.kids[ui.pKid];
-  const day = fmtDayLong(S.today);
   let head, style = '', tabs = '';
   if (onSet) {
-    head = `<button class="pill" data-act="parentHome">‹ Home</button><div><b>Settings</b></div><small class="parent-date">${day}</small>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="parentHome">‹ Home</button><b>Settings</b></div></div>`;
   } else if (onChores) {
-    head = `<button class="pill" data-act="parentHome">‹ Home</button><div><b>Chores</b></div><small class="parent-date">${day}</small>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="parentHome">‹ Home</button><b>Chores</b></div></div>`;
   } else if (peekKid && !ui.pPreview) {
-    head = `<button class="pill" data-act="closePKid">‹ Family</button><div class="who-mini">${avatar(peekKid)}<span><b>${esc(peekKid.name)}</b><small class="pv">· parent view</small></span></div><small class="parent-date">${day}</small>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="closePKid">‹ Family</button><div class="who-mini">${avatar(peekKid)}<span><b>${esc(peekKid.name)}</b><small class="pv">· parent view</small></span></div></div></div>`;
   } else if (peekKid) {
-    head = `<button class="pill" data-act="pAdmin">‹ Parent view</button><div class="who-mini">${avatar(peekKid)}<b>${esc(peekKid.name)}</b><small class="pv">· preview</small></div><small class="parent-date">${day}</small>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="pAdmin">‹ Parent view</button><div class="who-mini">${avatar(peekKid)}<b>${esc(peekKid.name)}</b><small class="pv">· preview</small></div></div></div>`;
     style = ` style="--c:${peekKid.color}"`;
     tabs = kidTabs(peekKid);
   } else {
-    head = `<span class="avatar" style="--c:#1c5e66">${ui.parent.emoji}</span><div><b>Hi ${esc(ui.parent.name)}!</b></div><button class="pill switch-kids" data-act="switchUser">Kid view</button><small class="parent-date">${day}</small>`;
+    head = `<div class="top-id"><div class="top-title"><span class="avatar" style="--c:#1c5e66">${ui.parent.emoji}</span><b>Hi ${esc(ui.parent.name)}!</b></div></div><div class="top-actions"><button class="pill switch-kids" data-act="switchUser">Kid view</button></div>`;
   }
   return `<div class="shell parent${onSet ? ' on-settings' : ''}${peekKid ? (ui.pPreview ? ' peek' : ' padmin') : ''}"${style}><header class="top parent-top">${head}</header>
   <div class="content">${inner}</div>${tabs}</div>`;
@@ -1651,13 +1675,19 @@ function signInMethodsCard() {
     <ul class="kid-list">${row('google', 'Google')}${showApple ? row('apple', 'Apple') : ''}</ul>${link}
     <p class="fine">Google is only used to sign you in. <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></p></section>`;
 }
+function youCard() {
+  const meP = (S.parents || []).find(p => (isReal() && sess && p.id === sess.parent) || (!isReal() && ui.parent && p.id === ui.parent.id)) || (S.parents || [])[0] || {};
+  if (isReal()) {
+    return `<section class="card" data-tour="profile"><div class="card-h"><b>You</b></div><form data-form="profile" class="form">${parentNameFields(meP.name || '', meP.kidName || '', meP.emoji || '🙂', true)}<p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save</button></form></section>`;
+  }
+  return `<section class="card" data-tour="profile"><div class="card-h"><b>You</b></div>${parentEmojiPicker(meP.emoji || '🙂', true)}<p class="fine">This picture shows up on the family picker and at the top of the parent home.</p></section>`;
+}
 function realSettings() {
   if (!ui.identities && !ui.identLoading) { ui.identLoading = true; loadIdentities().finally(() => { ui.identLoading = false; }); }
   const kids = kidList().map(k => `<li class="kid-row">${avatar(k)}<b>${esc(k.name)}</b><button class="link" data-act="editKidSheet" data-k="${esc(k.id)}">Edit</button></li>`).join('');
   const meP = (S.parents || []).find(p => sess && p.id === sess.parent) || {};
   const parents = (S.parents || []).map(p => `<li class="kid-row"><span class="avatar" style="--c:#1c5e66">${esc(p.emoji || '🙂')}</span><div class="who"><b>${esc(p.name)}</b><small>Kids call ${meP.id === p.id ? 'you' : 'them'} ${esc(p.kidName || String(p.name).split(' ')[0])}</small></div></li>`).join('');
-  const profileCard = `<section class="card" data-tour="profile"><div class="card-h"><b>You</b></div><form data-form="profile" class="form">${parentNameFields(meP.name || '', meP.kidName || '')}<p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Save</button></form></section>`;
-  return `${profileCard}${X ? X.settingsCard() : ''}${parentSecurityCard()}<section class="card"><div class="card-h"><b>Kids</b><button class="pill" data-act="addKidSheet">+ Add a kid</button></div>
+  return `${X ? X.settingsCard() : ''}${parentSecurityCard()}<section class="card"><div class="card-h"><b>Kids</b><button class="pill" data-act="addKidSheet">+ Add a kid</button></div>
     <ul class="kid-list">${kids || '<li class="muted">No kids yet.</li>'}</ul><p class="fine">Edit changes a kid's name, picture, color, or PIN.</p></section>
   <section class="card" data-tour="grownups"><div class="card-h"><b>Parents</b><button class="pill" data-act="inviteSheet">+ Invite</button></div>
     <ul class="kid-list">${parents}</ul><p class="fine">Parents sign in with Google. Invite your spouse so they can sign in too.</p></section>
@@ -1897,7 +1927,7 @@ function pSettings() {
   <div class="rc-grid" data-tour="rules">${rulesCards()}</div>
   ${places}
   <h2 class="h2">Family &amp; devices</h2>
-  <div class="set-stack">${devices}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>
+  <div class="set-stack">${youCard()}${devices}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>
   <h2 class="h2">Look &amp; help</h2>
   <div class="set-stack">${themeBlockCard()}${tourCard()}
   <details class="card how-rules"><summary><b>How the rules work</b></summary><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Save and Spend rates are a percent <b>a year</b>; the bank pays one twelfth of it each month. Super interest is the exception: a percent <b>a month</b>.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: ${moRate(s.saveTeaserBps)} (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li>${E.giftsOn(S) ? '<li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li>' : ''}<li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></details>
@@ -2038,6 +2068,7 @@ const DEMO = {
   addGiftEnvelope: a => E.addGiftEnvelope(S, { ...a, by: ui.parent.name }), addToGive: a => E.addToGive(S, { ...a, by: ui.parent.name }),
   updateSettings: a => E.updateSettings(S, a.patch), markPaid: a => E.markPaid(S, { ...a, by: ui.parent.name }), upsertCharity: a => E.upsertCharity(S, a), removeCharity: a => E.removeCharity(S, a.id),
   setKidEmoji: a => E.setKidEmoji(S, ui.kid, a.emoji),
+  setParentEmoji: a => E.setParentEmoji(S, (ui.parent && ui.parent.id) || a.parent, a.emoji),
   createChore: a => E.createChore(S, a, ui.parent.name), updateChore: a => E.updateChore(S, a.id, a), retireChore: a => E.retireChore(S, a.id), skipChore: a => E.skipChore(S, a.itemId, ui.parent.name),
   approveChore: a => E.approveChore(S, a.itemId, ui.parent.name, a.cents), rejectChore: a => E.rejectChore(S, a.itemId, ui.parent.name, a.note),
   completeChore: a => E.completeChore(S, a.itemId, ui.kid), uncompleteChore: a => E.uncompleteChore(S, a.itemId, ui.kid),
@@ -2216,7 +2247,7 @@ const forms = {
     const kidName = parentKidName(fd);
     ui.busy = true; render();
     try {
-      const j = await apiCall('acceptInvite', { args: { signupToken: ui.signup.token, code: ui.signup.invite, parentName: String(fd.get('parentName') || '').trim(), kidName } });
+      const j = await apiCall('acceptInvite', { args: { signupToken: ui.signup.token, code: ui.signup.invite, parentName: String(fd.get('parentName') || '').trim(), kidName, emoji: String(fd.get('emoji') || '🙂') } });
       ui.invite = ''; clearSignup();
       try { history.replaceState({}, '', location.pathname); } catch (e) {}
       await startParentSession(j);
@@ -2234,7 +2265,7 @@ const forms = {
     const kidName = parentKidName(fd); // check before anything re-renders, so typed answers are never lost
     ui.busy = true; render();
     try {
-      const res = await apiCall('createFamily', { args: { signupToken: ui.signup.token, name: String(fd.get('name') || '').trim(), parentName: String(fd.get('parentName') || '').trim(), kidName } });
+      const res = await apiCall('createFamily', { args: { signupToken: ui.signup.token, name: String(fd.get('name') || '').trim(), parentName: String(fd.get('parentName') || '').trim(), kidName, emoji: String(fd.get('emoji') || '🙂') } });
       clearSignup();
       await startParentSession(res);
       ui.screen = 'setup'; ui.setupStep = 'kids'; toast('Your family bank is created 🎉');
@@ -2338,7 +2369,7 @@ const A = {
   closeBoard() { if (parentIn()) { ui.screen = 'parent'; ui.ptab = 'overview'; } else { ui.boardMode = false; ui.screen = 'home'; } scrollTo(0, 0); },
   boardKid(el) { if (parentIn()) return true; ui.boardMode = true; A.pickKid(el); },
   toggleKitchen(el) { try { localStorage.setItem(KITCHEN_KEY, el.checked ? '1' : '0'); } catch (e) {} toast(el.checked ? 'This iPad opens the family board first' : 'Back to the normal start screen'); },
-  home() { if (isReal() && sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; ui.identities = null; setJSON(SESSION_KEY, null); S = profileState(profiles); refreshProfiles(); } if (isReal() && !dev.deviceToken) { ui.screen = 'welcome'; ui.parent = null; ui.pKid = null; return; } ui.parentPick = null; ui.charity = null; ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.pKid = null; ui.stmt = null; ui.pin = ''; ui.pinErr = ''; ui.tab = 'home'; ui.ptab = 'overview'; ui.more = {}; ui.projMode = 'save'; ui.weeklySave = null; },
+  home() { if (isReal() && sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; ui.identities = null; setJSON(SESSION_KEY, null); S = profileState(profiles); refreshProfiles(); } if (isReal() && !dev.deviceToken) { ui.screen = 'welcome'; ui.parent = null; ui.pKid = null; return; } ui.parentPick = null; ui.charity = null; ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.pKid = null; ui.stmt = null; ui.pin = ''; ui.pinErr = ''; ui.tab = 'home'; ui.ptab = 'overview'; ui.more = {}; ui.projMode = 'save'; ui.weeklySave = null; ui.extraSave = 0; },
   pickKid(el) { ui.kid = el.dataset.k; ui.screen = 'pin'; ui.pin = ''; ui.pinErr = ''; },
   parentLogin() { ui.screen = isReal() ? (remOk() ? 'parentCode' : 'parentSignIn') : 'parentCode'; ui.pin = ''; ui.pinErr = ''; },
   async appleSignIn() { await appleSignIn(); },
@@ -2678,14 +2709,44 @@ const A = {
   themeMenu() { return settingsMenu(); },
 
   setTheme(el) { try { localStorage.setItem(THEME_KEY, el.dataset.t); } catch (e) {} applyTheme(); closeSheet(); toast(el.dataset.t === 'auto' ? 'Theme follows this device' : 'Theme set to ' + el.dataset.t); if (ui.screen === 'parent' && ui.ptab === 'settings') return; return true; },
-  projMode(el) { ui.projMode = el.dataset.m; },
+  pickParentEmoji(el) {
+    const box = el.closest('.parent-emos'); if (!box) return true;
+    box.querySelectorAll('.emo').forEach(b => b.classList.toggle('on', b === el));
+    const hid = box.querySelector('input[name=emoji]'); if (hid) hid.value = el.dataset.e;
+    return true;
+  },
+  async setParentEmoji(el) {
+    const emoji = el.dataset.e;
+    if (!PARENT_EMOJIS.includes(emoji)) return true;
+    const box = el.closest('.parent-emos'); if (box) { box.querySelectorAll('.emo').forEach(b => b.classList.toggle('on', b === el)); const hid = box.querySelector('input[name=emoji]'); if (hid) hid.value = emoji; }
+    if (!isReal()) {
+      const p = (S.parents || []).find(x => x.id === (ui.parent && ui.parent.id));
+      if (p) { E.setParentEmoji(S, p.id, emoji); ui.parent = p; persist(); toast('Picture saved'); }
+      return;
+    }
+    const res = await act('setParentEmoji', { emoji });
+    if (res && res.state) S = res.state;
+    ui.parent = (S.parents || []).find(x => x.id === (sess && sess.parent)) || ui.parent;
+    toast('Picture saved');
+  },
   projSave(el) {
     ui.weeklySave = +el.value;
-    const box = document.getElementById('proj-live');
-    if (box && ui.kid) box.innerHTML = projInner(S.kids[ui.kid]);
-    const cap = S.settings.allowanceCents, v = weeklySaveFor(S.kids[ui.kid]);
-    const lab = el.previousElementSibling; if (lab && lab.tagName === 'LABEL') lab.innerHTML = 'Each week, put this much in Save <b>' + fmt(v) + '</b>';
-    const nums = el.nextElementSibling; if (nums && nums.classList.contains('split-nums')) nums.innerHTML = `<span class="sp">💸 Spend <b>${fmt(cap - v)}</b></span><span class="sv">🌱 Save <b>${fmt(v)}</b></span>`;
+    if (ui.kid) paintGrow(S.kids[ui.kid]);
+    return true;
+  },
+  projExtra(el) {
+    const raw = String(el.value || '').trim();
+    if (raw === '') { ui.extraSave = 0; if (ui.kid) paintGrow(S.kids[ui.kid]); return true; }
+    const c = E.parseCents(raw);
+    if (c === null || c < 0) return true;
+    ui.extraSave = Math.min(100000, c);
+    if (ui.kid) paintGrow(S.kids[ui.kid]);
+    return true;
+  },
+  projExtraChip(el) {
+    ui.extraSave = +el.dataset.v;
+    const inp = document.getElementById('grow-extra'); if (inp) inp.value = ui.extraSave ? (ui.extraSave / 100).toFixed(2) : '';
+    if (ui.kid) paintGrow(S.kids[ui.kid]);
     return true;
   },
 };
@@ -2978,8 +3039,8 @@ document.addEventListener('input', e => {
   const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]');
   if (e.target && e.target.matches && e.target.matches('.rate-rng')) { ratePaint(e.target.closest('.rate'), +e.target.value); return; }
   if (rf) { matchPreview(rf); updateRulesPreview(rf); const pl = rf.querySelector('.perkid-list'), sw = rf.querySelector('input[name=perKid]'); if (pl && sw) pl.hidden = !sw.checked; rf.querySelectorAll('.switch input[type=checkbox]').forEach(c => { const l = c.parentElement.querySelector('.sw-l'); if (l) l.textContent = c.checked ? 'On' : 'Off'; }); return; }
-  const el = e.target.closest('[data-act=projSave]'); if (!el) return;
-  try { A.projSave(el); } catch (err) { toast(err.message, true); }
+  const el = e.target.closest('[data-act=projSave], [data-act=projExtra]'); if (!el) return;
+  try { A[el.dataset.act](el); } catch (err) { toast(err.message, true); }
 });
 
 document.addEventListener('keydown', e => { if (ui.tour) { if (e.key === 'Escape') endTour(false); else if (e.key === 'ArrowRight' || e.key === 'Enter') { tourGo(1); e.preventDefault(); } else if (e.key === 'ArrowLeft') tourGo(-1); return; }
