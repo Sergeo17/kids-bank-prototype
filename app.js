@@ -1923,8 +1923,8 @@ function pSettings() {
     <p class="muted">Kids see a short description and what a gift can do. Official sites are linked for parents. Choose which ones kids can see under Giving above.</p>
     <ul class="charity-admin">${(S.charities || []).map(c => { const ch = E.enrichCharity(c) || c; return `<li class="env-card"><div class="m-top"><b>${ch.emoji} ${esc(ch.name)}</b><span><button class="link" data-act="editCharity" data-id="${esc(ch.id)}">Edit</button> <button class="link" data-act="delCharity" data-id="${esc(ch.id)}">Remove</button></span></div><small>${ch.cause ? esc(ch.cause) + ' · ' : ''}${esc(ch.blurb)}${ch.url ? ` · <a href="${esc(ch.url)}" target="_blank" rel="noopener">${esc((() => { try { return new URL(ch.url).host.replace(/^www\./,''); } catch (e) { return 'Official site'; } })())}</a>` : ''}</small></li>`; }).join('')}</ul>
   </section>`;
-  return `${rulesTabs()}<section class="set-intro"><h2 class="h2 first">Money rules${tip('The same for every kid. Tap Edit on a card to change it. Changes apply going forward and never rewrite history.')}</h2></section>
-  <div class="rc-grid" data-tour="rules">${rulesCards()}</div>
+  return `<div class="rules-block">${rulesTabs()}<section class="set-intro"><h2 class="h2 first">Money rules${tip('The same for every kid. Tap Edit on a card to change it. Changes apply going forward and never rewrite history.')}</h2></section>
+  <div class="rc-grid" data-tour="rules">${rulesCards()}</div></div>
   ${places}
   <h2 class="h2">Family &amp; devices</h2>
   <div class="set-stack">${youCard()}${devices}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>

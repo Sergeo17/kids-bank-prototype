@@ -727,6 +727,7 @@ body.demo-on .gear{top:calc(52px + env(safe-area-inset-top))}
 .tip.open .tip-t{display:block}
 @media(hover:hover){.tip:hover .tip-t{display:block}}
 .rc-h b .tip,.fld label b .tip,.h2 .tip,.feat-t b .tip,.sh-sub .tip{font-weight:500}
+.rules-block{position:relative;}
 .rtabs{position:sticky;top:0;z-index:12;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -4px 6px;padding:8px 52px 8px 4px;background:color-mix(in srgb,var(--bg,#f6f9f9) 94%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid color-mix(in srgb,var(--muted) 18%,transparent)}
 .rtabs::-webkit-scrollbar{display:none}
 body.demo-on .rtabs{top:46px}
