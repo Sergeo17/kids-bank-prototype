@@ -277,7 +277,40 @@ export function spendToSave(s, { kid, cents }) {
 
 // ---- Goals & allowance split ---------------------------------------------
 const goalBg = v => (/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v).toLowerCase() : '');
-export function addGoal(s, { kid, name, cents, emoji, bg }) { posCents(cents); name = String(name || '').trim().slice(0, 40); if (!name) err('Name your goal.'); const g = { id: id(s), kid, name, cents, emoji: String(emoji || '⭐').slice(0, 8), bg: goalBg(bg), created: s.today }; s.goals.push(g); return g; }
+export function addGoal(s, { kid, name, cents, emoji, bg }) { posCents(cents); name = String(name || '').trim().slice(0, 40); if (!name) err('Name your goal.'); const mine = s.goals.filter(x => x.kid === kid); const order = mine.length ? Math.max(...mine.map(x => +x.order || 0)) + 1 : 0; const g = { id: id(s), kid, name, cents, emoji: String(emoji || '⭐').slice(0, 8), bg: goalBg(bg), created: s.today, order }; s.goals.push(g); return g; }
+/** A kid's active goals in priority order (#1 first). Goals without an order keep the order they were made in. */
+export function goalsFor(s, kid) { return s.goals.filter(g => g.kid === kid).slice().sort((a, b) => (+a.order || 0) - (+b.order || 0) || a.id - b.id); }
+/**
+ * Waterfall: pour the savings into goals in the order given. Each goal takes what it needs before the next one gets anything,
+ * so $15 over three $10 goals is $10 / $5 / $0, never "enough" for all three. Pure: no state, no side effects.
+ * Returns one row per goal: { goal, rank (1-based), funded, left, pct (0-100, floor), state: 'ready' | 'partial' | 'waiting' }.
+ */
+export function waterfall(goals, savings) {
+  let pool = Math.max(0, Math.floor(+savings || 0));
+  return (goals || []).map((g, i) => {
+    const need = Math.max(0, Math.floor(+g.cents || 0)), funded = Math.min(pool, need); pool -= funded;
+    const left = need - funded, pct = need ? Math.floor(funded * 100 / need) : 100;
+    return { goal: g, rank: i + 1, funded, left, pct, state: left === 0 ? 'ready' : funded > 0 ? 'partial' : 'waiting' };
+  });
+}
+/** The waterfall for one kid: their Save balance across their goals in priority order. */
+export function goalPlan(s, kid) { return waterfall(goalsFor(s, kid), balance(s, kid, 'save')); }
+/** Edit a goal: name, price, picture, color. Only the fields given change. The caller checks who may edit it. */
+export function editGoal(s, { id: gid, name, cents, emoji, bg }) {
+  const g = s.goals.find(x => x.id === gid); if (!g) err('That goal was not found.');
+  if (name !== undefined) { const n = String(name || '').trim().slice(0, 40); if (!n) err('Name your goal.'); g.name = n; }
+  if (cents !== undefined) { posCents(cents); if (cents > 100000000) err('That price is too big.'); g.cents = cents; }
+  if (emoji !== undefined) g.emoji = String(emoji || '⭐').slice(0, 8);
+  if (bg !== undefined) g.bg = goalBg(bg);
+  return g;
+}
+/** Set a kid's goal priorities. ids must list every one of that kid's goals exactly once, #1 first. */
+export function reorderGoals(s, kid, ids) {
+  const mine = s.goals.filter(g => g.kid === kid); const want = (Array.isArray(ids) ? ids : []).map(Number);
+  if (want.length !== mine.length || new Set(want).size !== want.length || !want.every(i => mine.some(g => g.id === i))) err('The goal list changed. Refresh and try again.');
+  want.forEach((gid, i) => { mine.find(g => g.id === gid).order = i; });
+  return goalsFor(s, kid);
+}
 /** Change a goal's look (emoji and/or card color). Kids can only touch their own goals; the caller checks who is asking. */
 export function styleGoal(s, { id: gid, emoji, bg }) { const g = s.goals.find(x => x.id === gid); if (!g) err('That goal was not found.'); if (emoji !== undefined) g.emoji = String(emoji || '⭐').slice(0, 8); if (bg !== undefined) g.bg = goalBg(bg); return g; }
 export function removeGoal(s, gid) { s.goals = s.goals.filter(g => g.id !== gid); }

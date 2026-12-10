@@ -273,3 +273,46 @@ console.log('chart/projection tests passed');
   assert.equal(E.migrate(old).settings.choresOn, false);
   console.log('feature toggle tests passed');
 }
+
+// ---- goal priorities + waterfall allocation (v18) ----
+{
+const G = (...c) => c.map((cents, i) => ({ id: i + 1, cents }));
+const view = w => w.map(r => [r.rank, r.funded, r.left, r.pct, r.state]);
+// $15 over three $10 goals: #1 ready, #2 half, #3 waiting
+assert.deepEqual(view(E.waterfall(G(1000, 1000, 1000), 1500)), [[1, 1000, 0, 100, 'ready'], [2, 500, 500, 50, 'partial'], [3, 0, 1000, 0, 'waiting']]);
+// the reported bug: five $10 goals and $10 saved is enough for ONE of them, not all five
+assert.equal(E.waterfall(G(1000, 1000, 1000, 1000, 1000), 1000).filter(r => r.state === 'ready').length, 1);
+// exact match
+assert.deepEqual(view(E.waterfall(G(1000, 500), 1500)), [[1, 1000, 0, 100, 'ready'], [2, 500, 0, 100, 'ready']]);
+// zero / negative / missing savings
+assert.deepEqual(view(E.waterfall(G(1000, 200), 0)), [[1, 0, 1000, 0, 'waiting'], [2, 0, 200, 0, 'waiting']]);
+assert.equal(E.waterfall(G(1000), -50)[0].funded, 0); assert.equal(E.waterfall(G(1000), undefined)[0].funded, 0);
+// more than enough: nothing is over-funded
+assert.deepEqual(E.waterfall(G(300, 200), 99999).map(r => r.funded), [300, 200]);
+// percent floors (never shows 100% before it is really there)
+assert.equal(E.waterfall(G(1000), 999)[0].pct, 99); assert.equal(E.waterfall(G(1000), 999)[0].state, 'partial');
+// empty list
+assert.deepEqual(E.waterfall([], 500), []);
+
+// state-level: order, reorder, edit price, remove
+const s = E.newState(E.fromYMD(2026, 12, 10));
+E.deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 1500, by: 'Test' });
+const a = E.addGoal(s, { kid: 'cora', name: 'Lego', cents: 1000 }), b = E.addGoal(s, { kid: 'cora', name: 'Book', cents: 1000 }), c = E.addGoal(s, { kid: 'cora', name: 'Paint', cents: 1000 });
+E.addGoal(s, { kid: 'amelia', name: 'Kite', cents: 100 });
+const plan = () => E.goalPlan(s, 'cora').map(r => [r.goal.name, r.funded, r.state]);
+assert.deepEqual(plan(), [['Lego', 1000, 'ready'], ['Book', 500, 'partial'], ['Paint', 0, 'waiting']]);
+E.reorderGoals(s, 'cora', [c.id, b.id, a.id]); // reordered goals: funding follows the new order
+assert.deepEqual(plan(), [['Paint', 1000, 'ready'], ['Book', 500, 'partial'], ['Lego', 0, 'waiting']]);
+E.editGoal(s, { id: c.id, cents: 300 }); // edited price: the freed $7 flows down
+assert.deepEqual(plan(), [['Paint', 300, 'ready'], ['Book', 1000, 'ready'], ['Lego', 200, 'partial']]);
+E.editGoal(s, { id: b.id, name: 'Big book', emoji: '📚' }); assert.equal(s.goals.find(g => g.id === b.id).name, 'Big book'); assert.equal(s.goals.find(g => g.id === b.id).cents, 1000);
+assert.throws(() => E.editGoal(s, { id: a.id, cents: 0 })); assert.throws(() => E.editGoal(s, { id: a.id, cents: 12.5 })); assert.throws(() => E.editGoal(s, { id: a.id, name: ' ' })); assert.throws(() => E.editGoal(s, { id: 999, cents: 100 }));
+assert.throws(() => E.reorderGoals(s, 'cora', [a.id, b.id])); assert.throws(() => E.reorderGoals(s, 'amelia', [a.id]));
+E.removeGoal(s, c.id); // removed goals leave the waterfall; nothing is counted twice
+assert.deepEqual(plan(), [['Big book', 1000, 'ready'], ['Lego', 500, 'partial']]);
+const d = E.addGoal(s, { kid: 'cora', name: 'Bike', cents: 5000 }); assert.equal(E.goalsFor(s, 'cora').at(-1).id, d.id); // new goals go last
+// legacy goals with no order keep the order they were made in
+const t = E.newState(E.fromYMD(2026, 12, 10)); t.goals.push({ id: 50, kid: 'cora', name: 'old2', cents: 1 }, { id: 40, kid: 'cora', name: 'old1', cents: 1 });
+assert.deepEqual(E.goalsFor(t, 'cora').map(g => g.name), ['old1', 'old2']);
+console.log('goal waterfall tests passed');
+}

@@ -786,3 +786,22 @@ body:has(.shell.kid) .sync-err{display:none!important}
 @media(min-width:700px){.grow-extra{flex-direction:row;flex-wrap:wrap;align-items:center}.grow-amt{font-size:1.5rem}}
 
 [data-tour=profile]{scroll-margin-top:72px}
+
+/* ---- v18: goal priorities (waterfall) ---- */
+.wf-sum{background:var(--mini-bg);border-radius:14px;padding:10px 12px;margin:2px 0 6px}.wf-sum p{margin:0;font-size:.92rem}.wf-sum small{display:block;color:var(--muted);font-size:.78rem;margin-top:2px}
+.goal.wf{gap:10px;padding:12px 6px 10px;border-radius:14px;border:1px solid var(--line);margin:6px 0}.goal.wf.has-bg{border-color:transparent}
+.g-lead{position:relative;flex:none;display:block}
+.g-rank{position:absolute;left:-4px;top:-6px;z-index:1;min-width:26px;height:22px;padding:0 6px;border-radius:99px;background:var(--pink);color:#fff;font-weight:900;font-size:.74rem;line-height:22px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.goal.wf.wf-waiting .g-rank{background:var(--muted)}.goal.wf.wf-ready .g-rank{background:var(--good)}
+.goal.wf .g-top{flex-direction:column;gap:0}.goal.wf .g-top b{min-width:0;overflow-wrap:anywhere;font-size:1rem}.goal.wf .g-top span{white-space:nowrap;font-size:.82rem}
+.goal.wf .bar{height:12px;margin:4px 0 3px}
+.goal.wf.wf-waiting .g-st{color:var(--muted)}
+.goal.wf.wf-partial .g-st{color:var(--save-ink);font-weight:700}
+.g-ord{display:flex;flex-direction:column;gap:4px;flex:none}
+.g-mv{width:40px;height:36px;border-radius:12px;background:var(--x-bg);color:var(--ink);font-size:.85rem;line-height:1;display:grid;place-items:center}
+.g-mv:disabled{opacity:.3;cursor:default}.g-mv:not(:disabled):active{transform:scale(.94)}
+.g-mv:focus-visible{outline:3px solid var(--pink);outline-offset:1px}
+.goal.wf.moved{animation:gmoved .9s ease-out}
+@keyframes gmoved{0%{box-shadow:0 0 0 3px color-mix(in srgb,var(--pink) 45%,transparent)}100%{box-shadow:0 0 0 0 transparent}}
+@media(prefers-reduced-motion:reduce){.goal.wf.moved{animation:none}}
+.gp-plan{margin:0 0 8px}.gp-prev .g-m b{display:block}.gp-del{display:block;margin:10px auto 0;color:var(--bad);text-align:center}
