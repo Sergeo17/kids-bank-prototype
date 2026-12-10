@@ -798,10 +798,15 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .goal.wf.wf-waiting .g-st{color:var(--muted)}
 .goal.wf.wf-partial .g-st{color:var(--save-ink);font-weight:700}
 .g-ord{display:flex;flex-direction:column;gap:4px;flex:none}
-.g-mv{width:40px;height:36px;border-radius:12px;background:var(--x-bg);color:var(--ink);font-size:.85rem;line-height:1;display:grid;place-items:center}
-.g-mv:disabled{opacity:.3;cursor:default}.g-mv:not(:disabled):active{transform:scale(.94)}
+.g-mv{width:40px;height:38px;border-radius:12px;background:var(--card);color:var(--pink-d);border:2px solid color-mix(in srgb,var(--pink) 28%,var(--card));box-shadow:0 2px 0 color-mix(in srgb,var(--pink) 32%,var(--card));display:grid;place-items:center;padding:0}
+.g-chev{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.g-mv:disabled{background:transparent;border-color:color-mix(in srgb,var(--pink) 12%,transparent);box-shadow:none;color:color-mix(in srgb,var(--pink) 32%,var(--muted))}
+.g-mv:not(:disabled):active{transform:translateY(2px);box-shadow:none}
 .g-mv:focus-visible{outline:3px solid var(--pink);outline-offset:1px}
 .goal.wf.moved{animation:gmoved .9s ease-out}
 @keyframes gmoved{0%{box-shadow:0 0 0 3px color-mix(in srgb,var(--pink) 45%,transparent)}100%{box-shadow:0 0 0 0 transparent}}
 @media(prefers-reduced-motion:reduce){.goal.wf.moved{animation:none}}
 .gp-plan{margin:0 0 8px}.gp-prev .g-m b{display:block}.gp-del{display:block;margin:10px auto 0;color:var(--bad);text-align:center}
+
+/* goal price field: same dollar input as the rest of the app, no browser spinner */
+.amt-in input::-webkit-inner-spin-button,.amt-in input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.amt-in input{appearance:textfield;-moz-appearance:textfield}
