@@ -1059,6 +1059,23 @@ export function uncompleteChore(s, itemId, kid) {
   if (it.open && ((it.claimers || []).length <= 1 || it.together)) { it.claimers = []; it.kid = ''; it.together = false; } // undo puts an either-kid chore (also a "we both did it" one) back for anyone
   return it;
 }
+/** v18: change who did a task while it is still waiting for a parent (never after it is paid).
+ *  kids = one kid id, or two or more for "we both did it" (open tasks only). Keeps the original check-off time. */
+export function reassignChore(s, itemId, kids) {
+  needChores(s);
+  const it = choreItem(s, itemId);
+  if (it.status === 'approved') err('This one is already paid.');
+  if (it.status !== 'pending') err('Only a task waiting for a parent can be changed.');
+  const ids = [...new Set((Array.isArray(kids) ? kids : [kids]).filter(k => k !== undefined && k !== null && k !== '').map(String))];
+  if (!ids.length) err('Pick who did it.');
+  for (const k of ids) if (!s.kids[k]) err('Unknown kid.');
+  if (!it.open) {
+    if (ids.length !== 1 || ids[0] !== it.kid) err('This task is for one kid only.');
+    return it;
+  }
+  it.claimers = ids; it.kid = ids[0]; it.together = ids.length >= 2;
+  return it;
+}
 export function approveChore(s, itemId, by, cents) {
   needChores(s);
   const it = choreItem(s, itemId);

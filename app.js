@@ -1220,11 +1220,13 @@ function kidChoresCard(k, peek) {
     const paidN = i.status === 'todo' ? paidToday.filter(p => p.choreId === i.choreId).length : 0;
     const sub = [hint, paidN ? 'Paid today' + (paidN > 1 ? ' ×' + paidN : '') + ' ✓' : ''].filter(Boolean).join(' · ');
     const note = i.status === 'todo' && i.note ? '<small class="chore-note">Not yet: ' + esc(i.note) + '</small>' : '';
+    const pendIds = memberIds(i).filter(Boolean);
     let right;
     if (i.status === 'approved') right = '<span class="chore-st paid">Paid ' + fmt(paidOf(i, k.id)) + ' ✓</span>';
-    else if (i.status === 'pending') right = peek ? '<span class="chore-acts">' + approveBtns(i) + '</span>' : '<span class="chore-wait"><span class="chore-st">Waiting for a parent</span><button type="button" class="link" data-act="choreUndo" data-i="' + esc(i.id) + '">Undo</button></span>';
+    else if (i.status === 'pending') right = peek ? '<span class="chore-acts">' + approveBtns(i) + '</span>' : '<span class="chore-wait"><span class="chore-st">Waiting for a parent</span><small class="chore-amt">' + fmt(pendIds.length > 1 ? E.chorePayout(S, i.cents, pendIds.length).shares[Math.max(0, pendIds.indexOf(k.id))] : i.cents) + (pendIds.length > 1 ? ' · with ' + esc(andList(pendIds.filter(id => id !== k.id && S.kids[id]).map(id => S.kids[id].name))) : '') + '</small></span><span class="tap-chev" aria-hidden="true">›</span>';
     else right = '<span class="chore-pay">' + fmt(i.cents) + '</span>' + (peek ? '' : '<button class="btn primary small chore-done" data-act="choreDone" data-i="' + esc(i.id) + '" aria-label="Done: ' + esc(i.title) + '">Done</button>');
-    return '<li class="chore ' + i.status + '"><div class="chore-m"><b>' + esc(i.title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + note + '</div>' + right + '</li>';
+    const tap = i.status === 'pending' && !peek ? ' tap" role="button" tabindex="0" data-act="kidTaskEdit" data-i="' + esc(i.id) + '" aria-label="' + esc(i.title) + ': waiting for a parent. Tap to change who did it or undo' : '';
+    return '<li class="chore ' + i.status + tap + '"><div class="chore-m"><b>' + esc(i.title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + note + '</div>' + right + '</li>';
   }).join('');
   const seeAll = choreHistoryFor(k.id).length ? '<button type="button" class="link see-all" data-act="taskHistory" data-k="' + esc(k.id) + '">See all ›</button>' : '';
   return '<section class="card chores-card" data-tour="k-chores"><div class="card-h"><b>' + (peek ? esc(k.name) + "'s tasks" : 'Tasks to earn') + '</b>' + seeAll + '</div>' + (rows ? '<ul class="chore-list">' + rows + '</ul>' : '<p class="muted">' + (peek ? 'No tasks set up yet.' : 'No tasks right now. Check back later!') + '</p>') + '</section>';
@@ -1346,9 +1348,10 @@ function kioskCard(i, b) {
   const head = `<div class="kt-m"><b>${esc(i.title)}</b><small>${esc(hint)}</small></div>`;
   let right;
   if (i.status === 'todo') right = `<span class="kt-pay">${fmt(i.cents)}</span><button class="btn primary kt-done" data-act="kioskDone" data-i="${esc(i.id)}" data-k="${esc(i.open ? '' : i._kid)}" aria-label="Done: ${esc(i.title)}, pays ${fmt(i.cents)}">Done</button>`;
-  else if (i.status === 'pending') right = `<span class="kt-who">${who}<span class="kt-st">Waiting for a parent</span></span><button class="btn kt-undo" data-act="kioskUndo" data-i="${esc(i.id)}" aria-label="Undo: ${esc(i.title)}">Undo</button>`;
+  else if (i.status === 'pending') right = `<span class="kt-who">${who}<span class="kt-st">Waiting for a parent</span></span><span class="kt-amt">${fmt(i.cents)}</span><span class="tap-chev" aria-hidden="true">›</span>`;
   else right = `<span class="kt-who paid">${who}<span class="kt-st">Paid ${fmt(i.paidTotal != null ? i.paidTotal : i.cents)} ✓</span></span>`;
-  return `<li class="kt ${i.status}">${head}<div class="kt-r">${right}</div></li>`;
+  const tap = i.status === 'pending' ? ` role="button" tabindex="0" data-act="kioskTaskEdit" data-i="${esc(i.id)}" aria-label="${esc(i.title)}: waiting for a parent. Tap to change who did it or undo"` : '';
+  return `<li class="kt ${i.status}${i.status === 'pending' ? ' tap' : ''}"${tap}>${head}<div class="kt-r">${right}</div></li>`;
 }
 function boardView() {
   const b = boardData(), can = parentIn(), lock = kitchenOn();
@@ -1371,6 +1374,7 @@ async function kioskCall(name, a) {
   if (!isReal()) {
     if (name === 'kioskDone' && Array.isArray(a.kidIds) && a.kidIds.length >= 2) E.completeChoreTogether(S, a.itemId, a.kidIds);
     else if (name === 'kioskDone') E.completeChore(S, a.itemId, a.kid);
+    else if (name === 'kioskReassign') E.reassignChore(S, a.itemId, Array.isArray(a.kidIds) && a.kidIds.length ? a.kidIds : [a.kid]);
     else { const it = (S.choreItems || []).find(x => x.id === a.itemId); if (!it) throw new Error('Unknown task.'); E.uncompleteChore(S, a.itemId, (it.claimers || [])[0] || it.kid); }
     persist(); render(); return;
   }
@@ -1385,6 +1389,27 @@ function kioskWhoSheet(i, b) {
   // v18 "We both did it": quiet, no mention of any bonus
   const both = all.length >= 2 && i.open ? `<button type="button" class="who-both" data-act="kioskPickBoth" data-i="${esc(i.id)}"><span class="who-avs">${all.map(k => avatar(k)).join('')}</span><b>${all.length === 2 ? 'We both did it' : 'We all did it'}</b></button>` : '';
   sheet(`<div class="sheet-h"><b>Who did this?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task"><b>${esc(i.title)}</b><span>${fmt(i.cents)}</span></p><div class="who-grid">${kids}</div>${both}<button class="btn wide" data-act="closeSheet">Cancel</button>`);
+}
+
+// ---------- v18: Undo is tucked away. Tapping a waiting task opens this panel: change who did it, or undo. ----------
+function kioskEditSheet(i, b) {
+  const all = b.kids || [], byId = Object.fromEntries(all.map(k => [k.id, k]));
+  const cur = (i.claimers && i.claimers.length ? i.claimers : [i._kid]).filter(Boolean);
+  const together = cur.length >= 2;
+  const who = all.map(k => { const on = !together && cur.includes(k.id); return `<button type="button" class="who-pick${on ? ' on' : ''}" style="--c:${k.color}" data-act="kioskReassign" data-i="${esc(i.id)}" data-k="${esc(k.id)}" aria-pressed="${on}" aria-label="${esc(k.name)} did it">${avatar(k, 'xl')}<b>${esc(k.name)}</b>${on ? '<span class="pick-now">✓ Did it</span>' : ''}</button>`; }).join('');
+  const both = all.length >= 2 && i.open ? `<button type="button" class="who-both${together ? ' on' : ''}" data-act="kioskReassign" data-i="${esc(i.id)}" data-both="1" aria-pressed="${together}"><span class="who-avs">${all.map(k => avatar(k)).join('')}</span><b>${all.length === 2 ? 'We both did it' : 'We all did it'}</b>${together ? '<span class="pick-now">✓</span>' : ''}</button>` : '';
+  const picker = i.open ? `<p class="edit-lbl">Who did it?</p><div class="who-grid">${who}</div>${both}` : `<p class="edit-who-fixed">${cur.map(id => byId[id]).filter(Boolean).map(k => avatar(k)).join('')} <b>${esc(andList(cur.map(id => byId[id] && byId[id].name).filter(Boolean)))}</b></p>`;
+  sheet(`<div class="sheet-h"><b>${esc(i.title)}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task edit-meta"><span>${fmt(i.cents)}</span><span class="chore-st">Waiting for a parent</span></p>${picker}<button class="btn wide undo-btn" data-act="kioskUndo" data-i="${esc(i.id)}">Undo — not done yet</button><button class="btn wide" data-act="closeSheet">Cancel</button>`);
+}
+function kidEditSheet(i, kid) {
+  const ids = memberIds(i).filter(Boolean), together = ids.length >= 2;
+  const all = S.kidOrder.filter(id => S.kids[id]);
+  let picker = '';
+  if (i.open && all.length >= 2) {
+    const opt = (on, label, tg) => `<button type="button" class="kid-opt${on ? ' on' : ''}" data-act="kidReassign" data-i="${esc(i.id)}" data-t="${tg}" aria-pressed="${on}">${label}${on ? ' <span class="pick-now">✓</span>' : ''}</button>`;
+    picker = `<p class="edit-lbl">Who did it?</p><div class="kid-opts">${opt(!together, 'Just me', 0)}${opt(together, all.length === 2 ? 'We both did it' : 'We all did it', 1)}</div>`;
+  }
+  sheet(`<div class="sheet-h"><b>${esc(i.title)}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task edit-meta"><span>${fmt(together ? E.chorePayout(S, i.cents, ids.length).shares[Math.max(0, ids.indexOf(kid))] : i.cents)}${together ? ' your share' : ''}</span><span class="chore-st">Waiting for a parent</span></p>${picker}<button class="btn wide undo-btn" data-act="choreUndo" data-i="${esc(i.id)}">Undo — not done yet</button><button class="btn wide" data-act="closeSheet">Cancel</button>`);
 }
 // Parent PIN confirm for "+ Add task". Own keypad (no text field, so no iOS keyboard).
 const kpLen = () => !isReal() ? (String(S.parentCode || '').length || 4) : (rem && rem.pinLen >= 4 && rem.pinLen <= 6 ? rem.pinLen : null);
@@ -2171,7 +2196,7 @@ const DEMO = {
   setParentEmoji: a => E.setParentEmoji(S, (ui.parent && ui.parent.id) || a.parent, a.emoji),
   createChore: a => E.createChore(S, a, ui.parent.name), updateChore: a => E.updateChore(S, a.id, a), retireChore: a => E.retireChore(S, a.id), skipChore: a => E.skipChore(S, a.itemId, ui.parent.name),
   approveChore: a => E.approveChore(S, a.itemId, ui.parent.name, a.cents), rejectChore: a => E.rejectChore(S, a.itemId, ui.parent.name, a.note),
-  completeChore: a => E.completeChore(S, a.itemId, ui.kid), uncompleteChore: a => E.uncompleteChore(S, a.itemId, ui.kid),
+  completeChore: a => E.completeChore(S, a.itemId, ui.kid), uncompleteChore: a => E.uncompleteChore(S, a.itemId, ui.kid), kidReassignChore: a => { const it = (S.choreItems || []).find(x => x.id === a.itemId); if (!it) throw new Error('Unknown task.'); if (!it.open) throw new Error('This task is for one kid only.'); if (!memberIds(it).includes(ui.kid)) throw new Error('That task is not yours.'); return E.reassignChore(S, a.itemId, a.together ? S.kidOrder.filter(k => S.kids[k]) : [ui.kid]); },
   claimChore: a => E.claimChore(S, a.itemId, ui.kid, { together: !!a.together }), joinChore: a => E.joinChore(S, a.itemId, ui.kid), leaveChore: a => E.leaveChore(S, a.itemId, ui.kid), releaseChore: a => E.releaseChore(S, a.itemId, ui.parent.name),
 };
 async function act(name, args) {
@@ -2472,7 +2497,15 @@ const A = {
     sheet(`<div class="sheet-h"><b>${join ? 'Who’s joining' : 'Who’s doing'} “${esc(it.title)}”?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted">Pays ${fmt(it.cents)}. Tap your name, then enter your PIN.</p><div class="who-grid">${kids.map(k => `<button class="kid-pick" data-act="boardGrabKid" data-k="${k.id}" data-i="${esc(it.id)}" data-join="${join ? 1 : 0}" style="--c:${k.color}">${avatar(k, 'xl')}<b>${esc(k.name)}</b></button>`).join('')}</div>`); return true;
   },
   boardGrabKid(el) { closeSheet(); ui.grabItem = { id: el.dataset.i, join: el.dataset.join === '1' }; ui.boardMode = true; A.pickKid({ dataset: { k: el.dataset.k } }); },
-  async choreUndo(el) { await act('uncompleteChore', { itemId: el.dataset.i }); },
+  async choreUndo(el) { const fromSheet = !!el.closest('#sheet-root'); await act('uncompleteChore', { itemId: el.dataset.i }); if (fromSheet) { closeSheet(); toast('Put back. You can do it later.'); } },
+  kidTaskEdit(el) { const i = choreItems().find(x => x.id === el.dataset.i); if (!i || i.status !== 'pending' || parentPeek()) return true; kidEditSheet(i, ui.kid || ui.pKid); return true; },
+  async kidReassign(el) {
+    const i = choreItems().find(x => x.id === el.dataset.i); if (!i) return true;
+    const tg = el.dataset.t === '1';
+    try { await act('kidReassignChore', { itemId: i.id, together: tg }); const n = choreItems().find(x => x.id === i.id); if (n && n.status === 'pending') kidEditSheet(n, ui.kid || ui.pKid); else closeSheet(); }
+    catch (e) { handleErr(e); }
+    return true;
+  },
   async choreApprove(el) { const r = await act('approveChore', { itemId: el.dataset.i, cents: +el.dataset.c }); toast('Approved · paid ' + fmt(+el.dataset.c) + ' ✓'); if (ui.screen === 'board') await loadBoard(); },
   choreNo(el) { sheet(`<div class="sheet-h"><b>Not yet</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><form data-form="choreNote" class="form"><input type="hidden" name="item" value="${esc(el.dataset.i)}"><label>Tell them what to fix <small>(optional)</small></label><input name="note" maxlength="140" placeholder="Under the pillows too"><p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">Send back</button></form>`); return true; },
   featureToggle(el) {
@@ -2519,8 +2552,19 @@ const A = {
     catch (e) { closeSheet(); handleErr(e); if (isReal()) await loadBoard(); else render(); }
     return true;
   },
+  kioskTaskEdit(el) { const b = boardData(), i = kioskFind(el.dataset.i); if (!b || !i || i.status !== 'pending') return true; kioskEditSheet(i, b); return true; },
+  async kioskReassign(el) {
+    const id = el.dataset.i, b = boardData() || {};
+    const ids = el.dataset.both === '1' ? (b.kids || []).map(k => k.id) : [el.dataset.k];
+    try {
+      await kioskCall('kioskReassign', { itemId: id, kidIds: ids });
+      const nb = boardData(), n = kioskFind(id);
+      if (nb && n && n.status === 'pending') kioskEditSheet(n, nb); else closeSheet();
+    } catch (e) { closeSheet(); handleErr(e); if (isReal()) await loadBoard(); else render(); }
+    return true;
+  },
   async kioskUndo(el) {
-    try { await kioskCall('kioskUndo', { itemId: el.dataset.i }); toast('Put back. Anyone can do it now.'); }
+    try { if (el.closest('#sheet-root')) closeSheet(); await kioskCall('kioskUndo', { itemId: el.dataset.i }); toast('Put back. Anyone can do it now.'); }
     catch (e) { handleErr(e); if (isReal()) await loadBoard(); else render(); }
     return true;
   },

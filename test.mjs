@@ -467,7 +467,7 @@ console.log('goal waterfall tests passed');
   const card = app.slice(app.indexOf('function kioskCard('), app.indexOf('function boardView('));
   const view = app.slice(app.indexOf('function boardView('), app.indexOf('// "Who did this?"'));
   assert.doesNotMatch(card, /approveBtns|choreApprove|choreNo|parentIn|can \?/, 'kiosk cards never render approval controls');
-  assert.match(card, /i\.status === 'pending'\) right = .*Waiting for a parent.*kioskUndo/, 'pending kiosk card: Waiting for a parent + Undo');
+  assert.match(card, /i\.status === 'pending'\) right = .*Waiting for a parent/, 'pending kiosk card: Waiting for a parent'); assert.match(card, /kioskTaskEdit/, 'pending kiosk card opens the edit panel');
   assert.doesNotMatch(view, /approveBtns|choreApprove|choreNo|data-act="home"|parentLogin/, 'kiosk header has no approval or ungated parent exit');
   assert.doesNotMatch(view, /can \?[^:]*closeBoard/, 'parent-opened Back never uses the ungated closeBoard');
   assert.match(view, /can \? '<button class="pill" data-act="kioskExit">/, 'parent-opened Back is PIN-gated');
@@ -482,7 +482,7 @@ console.log('goal waterfall tests passed');
   assert.match(app, /kioskParents\(\) \{ return A\.kioskGate\('parents'\); \}/);
   assert.match(app, /kioskExit\(\) \{ return A\.kioskGate\('exit'\); \}/);
   assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
-  assert.match(sw, /centsible-v18-(kiosk-safe|task-history)/);
+  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit)/);
   console.log('kiosk safe tests passed');
 }
 
@@ -501,7 +501,7 @@ console.log('goal waterfall tests passed');
   assert.match(hv, /together/); assert.match(hv, /'Waiting'/); assert.match(hv, /'Not yet'/); assert.match(hv, /'Paid ✓'/);
   assert.doesNotMatch(hv, /choreApprove|approveBtns/, 'history has no approval controls');
   assert.match(eng, /it\.doneAt = Date\.now\(\)/); assert.match(eng, /it\.decidedAt = Date\.now\(\)/);
-  assert.match(sw, /centsible-v18-task-history/);
+  assert.match(sw, /centsible-v18-(task-history|task-edit)/);
   // engine: timestamps recorded
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -509,4 +509,37 @@ console.log('goal waterfall tests passed');
   const t0 = Date.now(); E.completeChore(s, it.id, 'cora'); assert.ok(it.doneAt >= t0, 'doneAt stamped');
   E.approveChore(s, it.id, 'Sergio'); assert.ok(it.decidedAt >= t0, 'decidedAt stamped');
   console.log('task history tests passed');
+}
+
+{ // v18: Undo tucked away; tapping a waiting task opens a panel to change who did it or undo
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const eng = fs.readFileSync(new URL('./engine.js', import.meta.url), 'utf8');
+  const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
+  const card = app.slice(app.indexOf('function kioskCard('), app.indexOf('function boardView('));
+  assert.doesNotMatch(card, /kioskUndo|kt-undo|>Undo</, 'no inline Undo on kiosk cards');
+  assert.match(card, /data-act="kioskTaskEdit"/, 'waiting kiosk card is tappable');
+  const kidCard = app.slice(app.indexOf('function kidChoresCard('), app.indexOf('function kidChores('));
+  assert.doesNotMatch(kidCard, /choreUndo|>Undo</, 'no inline Undo on kid Earn');
+  assert.match(kidCard, /data-act="kidTaskEdit"/);
+  assert.match(app, /Undo — not done yet/);
+  assert.match(app, /'kioskReassign'/); assert.match(app, /kidReassignChore/);
+  const kp = app.slice(app.indexOf('function kioskEditSheet('), app.indexOf('function kidEditSheet('));
+  assert.doesNotMatch(kp, /Approve|choreApprove/, 'kiosk edit panel has no Approve');
+  assert.match(kp, /We both did it/);
+  assert.match(eng, /export function reassignChore/);
+  assert.match(sw, /centsible-v18-task-edit/);
+  // engine
+  const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
+  const c = E.createChore(s, { title: 'Do the dishes', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
+  const it = s.choreItems.find(i => i.choreId === c.id);
+  assert.throws(() => E.reassignChore(s, it.id, ['cora']), /waiting/);
+  E.completeChore(s, it.id, 'cora');
+  E.reassignChore(s, it.id, ['amelia']); assert.deepEqual(it.claimers, ['amelia']);
+  E.reassignChore(s, it.id, ['cora', 'amelia']); assert.equal(it.together, true); assert.deepEqual(it.claimers, ['cora', 'amelia']);
+  E.reassignChore(s, it.id, ['cora']); assert.equal(it.together, false); assert.deepEqual(it.claimers, ['cora']);
+  assert.throws(() => E.reassignChore(s, it.id, ['nobody']), /Unknown kid/);
+  E.approveChore(s, it.id, 'Sergio');
+  assert.throws(() => E.reassignChore(s, it.id, ['amelia']), /paid/);
+  console.log('task edit panel tests passed');
 }

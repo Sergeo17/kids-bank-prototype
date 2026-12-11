@@ -906,3 +906,19 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .hist-st.waiting{background:#fff3d6;color:#8a5a00}
 .hist-st.notyet{background:#f1f1f1;color:#666}
 .hist.notyet .chore-m b{opacity:.75}
+
+/* v18: waiting tasks open an edit panel on tap (Undo lives there) */
+.kt.tap,.chore.tap{cursor:pointer}
+.kt.tap:active,.chore.tap:active{transform:scale(.995)}
+.kt.tap:focus-visible,.chore.tap:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.tap-chev{color:#b3bcc0;font-size:1.5rem;line-height:1;flex:none;margin-left:2px}
+.kt-amt{color:#8a959a;font-weight:700;font-size:.95rem}
+.edit-meta{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.edit-lbl{margin:10px 0 6px;font-weight:700;color:#5d6a70}
+.who-pick.on,.who-both.on,.kid-opt.on{border-color:var(--c,var(--teal,#1c5e66));box-shadow:0 0 0 2px var(--c,var(--teal,#1c5e66)) inset}
+.pick-now{font-size:.85rem;font-weight:700;color:#1d6b3a}
+.edit-who-fixed{display:flex;align-items:center;gap:8px;margin:8px 0}
+.kid-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
+.kid-opt{min-height:56px;border-radius:16px;border:2px solid var(--line);background:var(--card);font-weight:700;font-size:1rem}
+.undo-btn{color:#a33a3a;margin-bottom:8px}
+.chore-wait .chore-amt{font-size:.8rem;color:#8a959a}
