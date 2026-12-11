@@ -433,3 +433,29 @@ console.log('goal waterfall tests passed');
   const board = E.choreBoard(s); assert.ok(board.openChores.find(i => i.id === it.id));
   console.log('kiosk tests passed');
 }
+
+{ // v18 kiosk "We both did it": quiet button, together completion, undo frees it, bonus is parent-only
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const who = app.slice(app.indexOf('function kioskWhoSheet('), app.indexOf('// Parent PIN confirm'));
+  assert.match(who, /We both did it/); assert.match(who, /We all did it/); assert.match(who, /data-act="kioskPickBoth"/);
+  assert.doesNotMatch(who.replace(/\/\/[^\n]*/g, ''), /bonus/i, 'the picker never mentions a bonus');
+  const view = app.slice(app.indexOf('const KIOSK_STATE'), app.indexOf('// ---------- tours'));
+  assert.doesNotMatch(view.replace(/\/\/[^\n]*/g, ''), /bonus/i, 'the kiosk board never mentions a bonus');
+  assert.doesNotMatch(app, /together \+' \+ b\.teamBonus/, 'no bonus advertised on the old grab sheet');
+  assert.match(app, /name="g"|'teamBonus'/, 'bonus setting exists');
+  assert.match(app, /stepper\('teamBonus', 'We both did it bonus'/);
+  assert.match(app, /\$ each'|\+ ' each'/);
+  const s = on(NS(E.fromYMD(2026, 12, 5))); s.chores = []; s.choreItems = [];
+  const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
+  const it = s.choreItems.find(i => i.choreId === c.id);
+  assert.throws(() => E.completeChoreTogether(s, it.id, ['amelia']), /two kids/);
+  E.completeChoreTogether(s, it.id, ['amelia', 'cora']);
+  assert.equal(it.status, 'pending'); assert.deepEqual(it.claimers, ['amelia', 'cora']); assert.equal(it.together, true);
+  E.uncompleteChore(s, it.id, 'amelia'); assert.equal(it.status, 'todo'); assert.deepEqual(it.claimers, []);
+  E.completeChoreTogether(s, it.id, ['amelia', 'cora']);
+  const r = E.approveChore(s, it.id, 'Sergio'); assert.equal(r.txs.length, 2); assert.equal(r.txs.reduce((a, t) => a + t.cents, 0), 225);
+  assert.equal(E.chorePayout(s, 150, 2).shares.reduce((a, b) => a + b, 0), 225);
+  E.updateSettings(s, { teamBonusPct: 0, teamBonusOn: false }); assert.deepEqual(E.chorePayout(s, 150, 2).shares, [75, 75]);
+  console.log('kiosk together tests passed');
+}

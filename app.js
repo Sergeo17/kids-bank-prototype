@@ -1240,7 +1240,9 @@ function choreApproveRows(kidId) {
     const ids = memberIds(i).filter(id => S.kids[id]); if (!ids.length) return '';
     const k = S.kids[ids[0]], p = E.chorePayout(S, i.cents, ids.length);
     const when = (i.doneDay || S.today) === S.today ? 'today' : fmtDay(i.doneDay);
-    return '<li class="preq" style="--c:' + k.color + '">' + avatar(k) + '<div class="tx-m"><b>' + esc(andList(ids.map(id => S.kids[id].name))) + ' did “' + esc(i.title) + '”</b><small>' + fmt(p.total) + ' · ' + esc(when) + '</small></div><div class="actions tight">' + approveBtns(i) + '</div></li>';
+    const avs = ids.length > 1 ? '<span class="preq-avs">' + ids.map(id => avatar(S.kids[id])).join('') + '</span>' : avatar(k);
+    const pay = ids.length > 1 ? (p.shares.every(x => x === p.shares[0]) ? fmt(p.shares[0]) + ' each' : p.shares.map(x => fmt(x)).join(' + ')) : fmt(p.total);
+    return '<li class="preq" style="--c:' + k.color + '">' + avs + '<div class="tx-m"><b>' + esc(andList(ids.map(id => S.kids[id].name))) + ' did “' + esc(i.title) + '”</b><small>' + pay + ' · ' + esc(when) + '</small></div><div class="actions tight">' + approveBtns(i) + '</div></li>';
   }).join('');
 }
 function choresCard() {
@@ -1294,7 +1296,7 @@ function kioskCard(i, b, can) {
   const byId = Object.fromEntries((b.kids || []).map(k => [k.id, k]));
   const ids = (i.claimers && i.claimers.length ? i.claimers : [i._kid]).filter(Boolean);
   const kids = ids.map(id => byId[id]).filter(Boolean);
-  const who = kids.length ? kids.map(k => avatar(k) + '<b>' + esc(k.name) + '</b>').join('<span class="kt-amp">&amp;</span>') : '';
+  const who = kids.length ? '<span class="kt-avs">' + kids.map(k => avatar(k)).join('') + '</span><b>' + esc(andList(kids.map(k => k.name))) + '</b>' : '';
   const hint = OFTEN_HINT[i.kind || choreKindOf(i)] || '';
   const head = `<div class="kt-m"><b>${esc(i.title)}</b><small>${esc(hint)}</small></div>`;
   let right;
@@ -1320,7 +1322,8 @@ function boardView() {
 // "Who did this?": the kiosk never assumes a signed-in kid. Whoever taps Done says who they are.
 async function kioskCall(name, a) {
   if (!isReal()) {
-    if (name === 'kioskDone') E.completeChore(S, a.itemId, a.kid);
+    if (name === 'kioskDone' && Array.isArray(a.kidIds) && a.kidIds.length >= 2) E.completeChoreTogether(S, a.itemId, a.kidIds);
+    else if (name === 'kioskDone') E.completeChore(S, a.itemId, a.kid);
     else { const it = (S.choreItems || []).find(x => x.id === a.itemId); if (!it) throw new Error('Unknown task.'); E.uncompleteChore(S, a.itemId, (it.claimers || [])[0] || it.kid); }
     persist(); render(); return;
   }
@@ -1331,7 +1334,10 @@ async function kioskCall(name, a) {
 const kioskFind = id => { const b = boardData(); return b ? kioskTasks(b).find(i => i.id === id) : null; };
 function kioskWhoSheet(i, b) {
   const kids = (b.kids || []).map(k => `<button type="button" class="who-pick" style="--c:${k.color}" data-act="kioskPick" data-i="${esc(i.id)}" data-k="${esc(k.id)}" aria-label="${esc(k.name)} did it">${avatar(k, 'xl')}<b>${esc(k.name)}</b></button>`).join('');
-  sheet(`<div class="sheet-h"><b>Who did this?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task"><b>${esc(i.title)}</b><span>${fmt(i.cents)}</span></p><div class="who-grid">${kids}</div><button class="btn wide" data-act="closeSheet">Cancel</button>`);
+  const all = b.kids || [];
+  // v18 "We both did it": quiet, no mention of any bonus
+  const both = all.length >= 2 && i.open ? `<button type="button" class="who-both" data-act="kioskPickBoth" data-i="${esc(i.id)}"><span class="who-avs">${all.map(k => avatar(k)).join('')}</span><b>${all.length === 2 ? 'We both did it' : 'We all did it'}</b></button>` : '';
+  sheet(`<div class="sheet-h"><b>Who did this?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task"><b>${esc(i.title)}</b><span>${fmt(i.cents)}</span></p><div class="who-grid">${kids}</div>${both}<button class="btn wide" data-act="closeSheet">Cancel</button>`);
 }
 // Parent PIN confirm for "+ Add task". Own keypad (no text field, so no iOS keyboard).
 const kpLen = () => !isReal() ? (String(S.parentCode || '').length || 4) : (rem && rem.pinLen >= 4 && rem.pinLen <= 6 ? rem.pinLen : null);
@@ -1906,6 +1912,7 @@ function ruleSheet(g) {
     title = '🧹 Earn';
     const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 25;
     body = fld('Default payout', 'What a new task pays unless you type another amount. Steps of 25¢.', moneyStep('choreAmt', 'Default task payout', def, { step: 25, min: 25, max: 50000 }))
+      + fld('“We both did it” bonus', 'When kids do a task together, the payout splits evenly with this extra bonus (not advertised to kids).', stepper('teamBonus', 'We both did it bonus', s.teamBonusOn === false ? 0 : tp, { kind: 'num', step: 25, min: 0, max: 100, unit: '%', zero: 'No bonus', presets: [0, 25, 50, 100] }))
 ;
   }
   sheet(`<div class="sheet-h"><b>${title}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><form data-form="ruleGroup" class="form rules-form sheet-form"><input type="hidden" name="g" value="${g}">${body}<p class="form-err" role="alert"></p><div class="actions"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="closeSheet">Cancel</button></div></form>`);
@@ -1937,7 +1944,9 @@ function readRules(fd) {
   if (g === 'chores') {
     const def = E.parseCents(String(fd.get('choreAmt') || '').trim());
     if (def === null || def <= 0) throw new Error('Default payout should be more than $0, like 1 or 0.50');
-    return { choreDefaultCents: def };
+    const out = { choreDefaultCents: def };
+    if (fd.get('teamBonus') !== null) { const pct = parseInt(String(fd.get('teamBonus')), 10); if (!Number.isInteger(pct) || pct < 0 || pct > 100) throw new Error('Bonus: 0% to 100%.'); out.teamBonusPct = pct; out.teamBonusOn = pct > 0; }
+    return out;
   }
   throw new Error('Pick something to edit.');
 }
@@ -2403,7 +2412,7 @@ const A = {
     const b = boardData(); const it = ((b && b.openChores) || []).find(x => x.id === el.dataset.i); if (!it) return true;
     const kids = (b.kids || []).filter(k => !(it.claimers || []).includes(k.id));
     const join = (it.claimers || []).length > 0;
-    sheet(`<div class="sheet-h"><b>${join ? 'Who’s joining' : 'Who’s doing'} “${esc(it.title)}”?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted">Pays ${fmt(it.cents)}${join && b.teamBonus && b.teamBonus.on ? ' · together +' + b.teamBonus.pct + '%' : ''}. Tap your name, then enter your PIN.</p><div class="who-grid">${kids.map(k => `<button class="kid-pick" data-act="boardGrabKid" data-k="${k.id}" data-i="${esc(it.id)}" data-join="${join ? 1 : 0}" style="--c:${k.color}">${avatar(k, 'xl')}<b>${esc(k.name)}</b></button>`).join('')}</div>`); return true;
+    sheet(`<div class="sheet-h"><b>${join ? 'Who’s joining' : 'Who’s doing'} “${esc(it.title)}”?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted">Pays ${fmt(it.cents)}. Tap your name, then enter your PIN.</p><div class="who-grid">${kids.map(k => `<button class="kid-pick" data-act="boardGrabKid" data-k="${k.id}" data-i="${esc(it.id)}" data-join="${join ? 1 : 0}" style="--c:${k.color}">${avatar(k, 'xl')}<b>${esc(k.name)}</b></button>`).join('')}</div>`); return true;
   },
   boardGrabKid(el) { closeSheet(); ui.grabItem = { id: el.dataset.i, join: el.dataset.join === '1' }; ui.boardMode = true; A.pickKid({ dataset: { k: el.dataset.k } }); },
   async choreUndo(el) { await act('uncompleteChore', { itemId: el.dataset.i }); },
@@ -2435,6 +2444,12 @@ const A = {
   async kioskPick(el) {
     const i = kioskFind(el.dataset.i), k = ((boardData() || {}).kids || []).find(x => x.id === el.dataset.k);
     try { await kioskCall('kioskDone', { itemId: el.dataset.i, kid: el.dataset.k }); closeSheet(); toast('Thanks' + (k ? ', ' + k.name : '') + '! A parent will check it ✓'); }
+    catch (e) { closeSheet(); handleErr(e); if (isReal()) await loadBoard(); else render(); }
+    return true;
+  },
+  async kioskPickBoth(el) {
+    const b = boardData() || {}, names = (b.kids || []).map(k => k.name);
+    try { await kioskCall('kioskDone', { itemId: el.dataset.i, kidIds: (b.kids || []).map(k => k.id) }); closeSheet(); toast('Thanks' + (names.length ? ', ' + andList(names) : '') + '! A parent will check it ✓'); }
     catch (e) { closeSheet(); handleErr(e); if (isReal()) await loadBoard(); else render(); }
     return true;
   },

@@ -1038,12 +1038,25 @@ export function completeChore(s, itemId, kid) {
   if (it.day > s.today) err('That task is not due yet.');
   it.status = 'pending'; it.doneDay = s.today; it.note = ''; return it;
 }
+/** v18 kiosk "We both did it": every named kid did this open task together. One call records all of them as claimers and checks it off. */
+export function completeChoreTogether(s, itemId, kids) {
+  needChores(s);
+  const it = choreItem(s, itemId);
+  const ids = [...new Set((Array.isArray(kids) ? kids : []).map(String))];
+  if (ids.length < 2) err('Pick at least two kids, or pick who did it.');
+  for (const k of ids) if (!s.kids[k]) err('Unknown kid.');
+  if (!it.open) err('That task is for one kid only.');
+  if (it.status === 'approved') err('This one is already done and paid.');
+  if (it.status !== 'todo') err('This task is not open any more.');
+  it.claimers = ids; it.kid = ids[0]; it.together = true; delete it.note;
+  return completeChore(s, itemId, ids[0]);
+}
 export function uncompleteChore(s, itemId, kid) {
   needChores(s);
   const it = choreItem(s, itemId); if (kid !== undefined && !isMember(it, kid)) err('That task is not yours.');
   if (it.status !== 'pending') err('Only a task waiting for a parent can be unchecked.');
   it.status = 'todo'; delete it.doneDay;
-  if (it.open && (it.claimers || []).length <= 1) { it.claimers = []; it.kid = ''; it.together = false; } // undo puts an either-kid chore back for anyone
+  if (it.open && ((it.claimers || []).length <= 1 || it.together)) { it.claimers = []; it.kid = ''; it.together = false; } // undo puts an either-kid chore (also a "we both did it" one) back for anyone
   return it;
 }
 export function approveChore(s, itemId, by, cents) {
