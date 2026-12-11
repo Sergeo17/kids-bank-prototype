@@ -885,3 +885,24 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .who-both:active{border-color:var(--pink)}.who-avs{display:flex}.who-avs .avatar{--s:46px}.who-avs .avatar+.avatar{margin-left:-14px;box-shadow:0 0 0 3px var(--card)}
 .preq-avs{display:flex;flex:none}.preq-avs .avatar{--s:38px}.preq-avs .avatar+.avatar{margin-left:-12px;box-shadow:0 0 0 3px var(--card)}
 .kt-who .avatar+.avatar{margin-left:-10px}
+
+/* v18 task history */
+.chores-card .card-h .see-all{margin-left:auto;font-size:.9rem}
+.hist-link{display:block;margin-top:6px}
+.hist-top{display:flex;align-items:center;gap:10px;margin:4px 0 12px}
+.hist-top b{font-size:1.1rem}
+.hist-list .hist{display:flex;align-items:center;gap:10px}
+.hist .chore-m{flex:1;min-width:0}
+.hist-who{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hist-avs{display:inline-flex}
+.hist-avs .avatar{width:22px;height:22px;font-size:13px}
+.hist-avs .avatar + .avatar{margin-left:-6px}
+.hist-time{opacity:.7;margin-left:4px}
+.hist-time::before{content:'· ';}
+.hist-r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+.hist-amt{font-weight:700}
+.hist-st{font-size:.78rem;padding:2px 8px;border-radius:999px;background:#eef2f3;white-space:nowrap}
+.hist-st.paid{background:#e3f4e8;color:#1d6b3a}
+.hist-st.waiting{background:#fff3d6;color:#8a5a00}
+.hist-st.notyet{background:#f1f1f1;color:#666}
+.hist.notyet .chore-m b{opacity:.75}

@@ -399,7 +399,7 @@ console.log('goal waterfall tests passed');
   assert.match(app, /featRow\('choresOn', '🧹', 'Earn', 'Tasks kids can do to earn money/, 'Features toggle says Earn');
   assert.match(app, /\['chores', 'Earn'\]/, 'Money rules tab says Earn');
   assert.ok(app.includes("'🧹', 'Earn', `New tasks pay"), 'Money rules card says Earn');
-  assert.ok(app.includes('<b>Earn</b></div></div>`'), 'parent Earn header');
+  assert.ok(app.includes("<b>${ui.ptab === 'history' ? 'Task history' : 'Earn'}</b></div></div>`"), 'parent Earn header');
   assert.match(app, /: 'Tasks to earn'\)/, 'kid Earn card heading');
   assert.match(app, /Earned from tasks today: /, 'kid earned footer');
   assert.match(app, /<b>Tasks to earn<\/b><button class="pill" data-act="choreAdd">/, 'parent list heading');
@@ -482,6 +482,31 @@ console.log('goal waterfall tests passed');
   assert.match(app, /kioskParents\(\) \{ return A\.kioskGate\('parents'\); \}/);
   assert.match(app, /kioskExit\(\) \{ return A\.kioskGate\('exit'\); \}/);
   assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
-  assert.match(sw, /centsible-v18-kiosk-safe/);
+  assert.match(sw, /centsible-v18-(kiosk-safe|task-history)/);
   console.log('kiosk safe tests passed');
+}
+
+{ // v18 task history: 6-hour recent window on kiosk + kid Earn, Task history screens for kid and parent
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const eng = fs.readFileSync(new URL('./engine.js', import.meta.url), 'utf8');
+  const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
+  assert.match(app, /const RECENT_HOURS = 6;/);
+  assert.match(app, /kioskTasks\(b\)\.filter\(i => i\.status !== 'approved' \|\| isRecentTask\(i\)\)/, 'kiosk paid items limited to the recent window');
+  assert.match(app, /items\.filter\(i => i\.status !== 'approved' \|\| isRecentTask\(i\)\)/, 'kid Earn paid items limited to the recent window');
+  assert.match(app, /data-act="taskHistory"[^>]*>See all ›/, 'kid Earn See all');
+  assert.match(app, /data-act="taskHistory">🕘 Task history/, 'parent Earn Task history link');
+  assert.match(app, /taskHistoryBack/); assert.match(app, /ui\.ptab === 'history'/);
+  const hv = app.slice(app.indexOf('function taskHistoryView('), app.indexOf('// -- family board'));
+  assert.match(hv, /together/); assert.match(hv, /'Waiting'/); assert.match(hv, /'Not yet'/); assert.match(hv, /'Paid ✓'/);
+  assert.doesNotMatch(hv, /choreApprove|approveBtns/, 'history has no approval controls');
+  assert.match(eng, /it\.doneAt = Date\.now\(\)/); assert.match(eng, /it\.decidedAt = Date\.now\(\)/);
+  assert.match(sw, /centsible-v18-task-history/);
+  // engine: timestamps recorded
+  const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
+  const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
+  const it = s.choreItems.find(i => i.choreId === c.id);
+  const t0 = Date.now(); E.completeChore(s, it.id, 'cora'); assert.ok(it.doneAt >= t0, 'doneAt stamped');
+  E.approveChore(s, it.id, 'Sergio'); assert.ok(it.decidedAt >= t0, 'decidedAt stamped');
+  console.log('task history tests passed');
 }

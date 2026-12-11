@@ -1036,7 +1036,7 @@ export function completeChore(s, itemId, kid) {
   if (it.status === 'pending') return it; // double tap is fine
   if (it.status === 'approved') err('This one is already paid.'); if (it.status !== 'todo') err('This task is not open any more.');
   if (it.day > s.today) err('That task is not due yet.');
-  it.status = 'pending'; it.doneDay = s.today; it.note = ''; return it;
+  it.status = 'pending'; it.doneDay = s.today; it.doneAt = Date.now(); it.note = ''; return it;
 }
 /** v18 kiosk "We both did it": every named kid did this open task together. One call records all of them as claimers and checks it off. */
 export function completeChoreTogether(s, itemId, kids) {
@@ -1055,7 +1055,7 @@ export function uncompleteChore(s, itemId, kid) {
   needChores(s);
   const it = choreItem(s, itemId); if (kid !== undefined && !isMember(it, kid)) err('That task is not yours.');
   if (it.status !== 'pending') err('Only a task waiting for a parent can be unchecked.');
-  it.status = 'todo'; delete it.doneDay;
+  it.status = 'todo'; delete it.doneDay; delete it.doneAt;
   if (it.open && ((it.claimers || []).length <= 1 || it.together)) { it.claimers = []; it.kid = ''; it.together = false; } // undo puts an either-kid chore (also a "we both did it" one) back for anyone
   return it;
 }
@@ -1079,7 +1079,7 @@ export function approveChore(s, itemId, by, cents) {
       ? addTx(s, { ...base, cat: 'give-in', type: 'give', label: 'Task: ' + it.title, emoji: '🧹' })
       : addTx(s, { ...base, cat: 'deposit', type: 'chores', label: 'Task: ' + it.title, emoji: '🧹' }));
   });
-  it.status = 'approved'; it.decidedBy = by; it.decidedDay = s.today; it.txId = txs[0] ? txs[0].id : undefined;
+  it.status = 'approved'; it.decidedBy = by; it.decidedDay = s.today; it.decidedAt = Date.now(); it.txId = txs[0] ? txs[0].id : undefined;
   it.paid = members.map((kid, i) => ({ kid, cents: p.shares[i] })); it.paidTotal = p.total; it.bonusCents = p.bonusCents;
   spawnChores(s); // an anytime chore is on offer again right away
   return { item: it, tx: txs[0], txs };
@@ -1088,7 +1088,7 @@ export function rejectChore(s, itemId, by, note = '') {
   needChores(s);
   const it = choreItem(s, itemId); if (it.status !== 'pending') err('That task is not waiting for a parent.');
   note = String(note || '').trim(); if (note.length > CHORE_LIMITS.noteMax) err('Keep the note under ' + CHORE_LIMITS.noteMax + ' letters.');
-  it.status = 'todo'; it.note = note; it.rejects = (it.rejects || 0) + 1; it.decidedBy = by; it.decidedDay = s.today; delete it.doneDay; return it;
+  it.status = 'todo'; it.note = note; it.rejects = (it.rejects || 0) + 1; it.decidedBy = by; it.decidedDay = s.today; it.decidedAt = Date.now(); delete it.doneDay; delete it.doneAt; return it;
 }
 export function skipChore(s, itemId, by) {
   needChores(s);

@@ -1110,13 +1110,13 @@ document.addEventListener('pointerdown', e => { const pl = e.target.closest && e
 
 // ---------- parent ----------
 function parentShell(inner) {
-  const onSet = ui.ptab === 'settings', onChores = ui.ptab === 'chores';
+  const onSet = ui.ptab === 'settings', onChores = ui.ptab === 'chores' || ui.ptab === 'history';
   const peekKid = !onSet && !onChores && ui.pKid && S.kids[ui.pKid];
   let head, style = '', tabs = '';
   if (onSet) {
     head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="parentHome">‹ Home</button><b>Settings</b></div></div>`;
   } else if (onChores) {
-    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="parentHome">‹ Home</button><b>Earn</b></div></div>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="${ui.ptab === 'history' ? 'taskHistoryBack' : 'parentHome'}">${ui.ptab === 'history' ? '‹ Earn' : '‹ Home'}</button><b>${ui.ptab === 'history' ? 'Task history' : 'Earn'}</b></div></div>`;
   } else if (peekKid && !ui.pPreview) {
     head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="closePKid">‹ Family</button><div class="who-mini">${avatar(peekKid)}<span><b>${esc(peekKid.name)}</b><small class="pv">· parent view</small></span></div></div></div>`;
   } else if (peekKid) {
@@ -1208,14 +1208,14 @@ const choreKindOf = i => i.kind || ((S.chores || []).find(c => c.id === i.choreI
 const oftenText = c => OFTEN_LABEL[c.kind] || scheduleText(c);
 /** Is an approved item still "this period's" (paid for the rest of the week/day)? Anytime ones are shown only on the day they were paid. */
 const paidThisPeriod = i => { const kd = choreKindOf(i); return kd === 'weekly' ? i.day === E.choreWeekStart(S.today) : kd === 'daily' ? i.day === S.today : i.decidedDay === S.today; };
-const kidChoreItems = kid => choreItems().filter(i => (i.status === 'todo' && (i.open ? !memberIds(i).length || memberIds(i).includes(kid) : i.kid === kid)) || (i.status === 'pending' && memberIds(i).includes(kid)) || (i.status === 'approved' && memberIds(i).includes(kid) && paidThisPeriod(i) && choreKindOf(i) !== 'anytime'));
+const kidChoreItems = kid => choreItems().filter(i => (i.status === 'todo' && (i.open ? !memberIds(i).length || memberIds(i).includes(kid) : i.kid === kid)) || (i.status === 'pending' && memberIds(i).includes(kid)) || (i.status === 'approved' && memberIds(i).includes(kid) && (choreKindOf(i) === 'anytime' ? true : paidThisPeriod(i))));
 /** ONE "Tasks to earn" card for a kid: title, a quiet cadence hint, the pay, and one Done button. */
 function kidChoresCard(k, peek) {
   const items = kidChoreItems(k.id);
   // An anytime chore that is on offer again shows a small "Paid today" note when this kid already did it today.
   const paidToday = choreItems().filter(i => i.status === 'approved' && choreKindOf(i) === 'anytime' && i.decidedDay === S.today && memberIds(i).includes(k.id));
   const rank = { todo: 0, pending: 1, approved: 2 };
-  const rows = items.slice().sort((a, b) => (rank[a.status] - rank[b.status]) || (a.title < b.title ? -1 : 1)).map(i => {
+  const rows = items.filter(i => i.status !== 'approved' || isRecentTask(i)).slice().sort((a, b) => (rank[a.status] - rank[b.status]) || (a.title < b.title ? -1 : 1)).map(i => {
     const hint = OFTEN_HINT[choreKindOf(i)] || '';
     const paidN = i.status === 'todo' ? paidToday.filter(p => p.choreId === i.choreId).length : 0;
     const sub = [hint, paidN ? 'Paid today' + (paidN > 1 ? ' ×' + paidN : '') + ' ✓' : ''].filter(Boolean).join(' · ');
@@ -1226,7 +1226,8 @@ function kidChoresCard(k, peek) {
     else right = '<span class="chore-pay">' + fmt(i.cents) + '</span>' + (peek ? '' : '<button class="btn primary small chore-done" data-act="choreDone" data-i="' + esc(i.id) + '" aria-label="Done: ' + esc(i.title) + '">Done</button>');
     return '<li class="chore ' + i.status + '"><div class="chore-m"><b>' + esc(i.title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + note + '</div>' + right + '</li>';
   }).join('');
-  return '<section class="card chores-card" data-tour="k-chores"><div class="card-h"><b>' + (peek ? esc(k.name) + "'s tasks" : 'Tasks to earn') + '</b></div>' + (rows ? '<ul class="chore-list">' + rows + '</ul>' : '<p class="muted">' + (peek ? 'No tasks set up yet.' : 'No tasks right now. Check back later!') + '</p>') + '</section>';
+  const seeAll = choreHistoryFor(k.id).length ? '<button type="button" class="link see-all" data-act="taskHistory" data-k="' + esc(k.id) + '">See all ›</button>' : '';
+  return '<section class="card chores-card" data-tour="k-chores"><div class="card-h"><b>' + (peek ? esc(k.name) + "'s tasks" : 'Tasks to earn') + '</b>' + seeAll + '</div>' + (rows ? '<ul class="chore-list">' + rows + '</ul>' : '<p class="muted">' + (peek ? 'No tasks set up yet.' : 'No tasks right now. Check back later!') + '</p>') + '</section>';
 }
 /** Kid Earn tab (v18): the dedicated chores screen; Kid Home stays focused on saving. */
 function kidChores(k) {
@@ -1255,7 +1256,7 @@ function pChores() {
   const approvals = choreApproveRows();
   const defRows = act.map(c => '<li class="chore-def"><div class="tx-m"><b>' + esc(c.title) + '</b><small>' + fmt(c.cents) + ' · ' + esc(oftenText(c)) + (c.assignment !== 'open' && (c.kids || []).length === 1 && S.kids[c.kids[0]] ? ' · Only ' + esc(S.kids[c.kids[0]].name) : '') + '</small></div><div class="actions tight"><button class="btn small" data-act="choreEdit" data-id="' + c.id + '">Edit</button><button class="btn small" data-act="choreRetireAsk" data-id="' + c.id + '">Remove</button></div></li>').join('');
   return '<section class="card" data-tour="p-chore-wait"><div class="card-h"><b>Waiting for approval</b></div>' + (approvals ? '<ul class="txs preqs">' + approvals + '</ul>' : '<p class="muted">Nothing waiting. When a kid taps Done, it shows up here.</p>') + '</section>'
-    + '<section class="card"><div class="card-h"><b>Tasks to earn</b><button class="pill" data-act="choreAdd">+ Add</button></div>' + (defRows ? '<ul class="chore-defs">' + defRows + '</ul>' : '<p class="muted">Start with one or two, like “Take out the garbage” once a week.</p>') + '<button class="link kiosk-link" data-act="openBoard">Open the family kiosk (for a shared iPad)</button></section>';
+    + '<section class="card"><div class="card-h"><b>Tasks to earn</b><button class="pill" data-act="choreAdd">+ Add</button></div>' + (defRows ? '<ul class="chore-defs">' + defRows + '</ul>' : '<p class="muted">Start with one or two, like “Take out the garbage” once a week.</p>') + '<button class="link kiosk-link" data-act="openBoard">Open the family kiosk (for a shared iPad)</button><button class="link kiosk-link hist-link" data-act="taskHistory">🕘 Task history</button></section>';
 }
 function payChipsPaint(f) { const c = E.parseCents(f.elements.amt.value); f.querySelectorAll('.pay-chips .chip').forEach(b => { const on = c !== null && +b.dataset.v === c; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); const dec = f.querySelector('.pay-step [data-d="-25"]'); if (dec) dec.disabled = c !== null && c <= 25; }
 function choreForm(c, formName = 'chore') {
@@ -1271,6 +1272,50 @@ function choreForm(c, formName = 'chore') {
     + '<p class="form-err" role="alert"></p><button class="btn primary wide" type="submit">' + (c ? 'Save task' : 'Add task') + '</button></form>';
 }
 function choreSheet(c) { sheet('<div class="sheet-h"><b>' + (c ? 'Edit task' : 'New task') + '</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>' + choreForm(c)); }
+
+// ---------- v18 task history: kiosk + kid Earn show only the last RECENT_HOURS of paid tasks; Task history shows everything ----------
+const RECENT_HOURS = 6;
+/** When a task was finished: paid -> approval time, waiting -> check-off time, sent back -> the "Not yet" time.
+ *  Older rows have no exact time; the server's last-change time (changedAt) stands in, else only the day is known. */
+function taskTime(i) {
+  if (i.status === 'approved') return i.decidedAt || i.changedAt || null;
+  if (i.status === 'pending') return i.doneAt || i.changedAt || null;
+  return i.decidedAt || i.changedAt || null;
+}
+const taskDay = i => i.status === 'pending' ? (i.doneDay ?? i.day) : (i.decidedDay ?? i.doneDay ?? i.day);
+function isRecentTask(i) {
+  const t = taskTime(i);
+  if (t) return Date.now() - t <= RECENT_HOURS * 3600e3;
+  return taskDay(i) === S.today; // no time known: today's tasks count as recent
+}
+const histStatus = i => i.status === 'approved' ? 'paid' : i.status === 'pending' ? 'waiting' : 'notyet';
+/** History rows: paid, waiting, and sent back ("Not yet", still to do after a rejection). kidId limits to that kid. */
+function choreHistoryFor(kidId) {
+  return choreItems().filter(i => i.status === 'approved' || i.status === 'pending' || (i.status === 'todo' && (i.rejects || 0) > 0))
+    .filter(i => !kidId || memberIds(i).includes(kidId))
+    .sort((a, b) => (taskDay(b) - taskDay(a)) || ((taskTime(b) || 0) - (taskTime(a) || 0)) || String(b.id).localeCompare(String(a.id)));
+}
+function taskHistoryView(kidId) {
+  const kid = kidId && S.kids[kidId];
+  const rows = choreHistoryFor(kid ? kidId : null);
+  const clock = t => { const d = new Date(t); return (d.getHours() % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + (d.getHours() < 12 ? 'AM' : 'PM'); };
+  let lastDay = null, html = '';
+  for (const i of rows) {
+    const day = taskDay(i);
+    if (day !== lastDay) { html += (lastDay !== null ? '</ul></section>' : '') + '<section class="card hist-day"><div class="card-h"><b>' + esc(day === S.today ? 'Today' : day === S.today - 1 ? 'Yesterday' : fmtDay(day)) + '</b></div><ul class="chore-list hist-list">'; lastDay = day; }
+    const ids = memberIds(i).filter(id => S.kids[id]);
+    const together = ids.length > 1;
+    const who = ids.length ? '<span class="hist-avs">' + ids.map(id => avatar(S.kids[id])).join('') + '</span><span>' + esc(andList(ids.map(id => S.kids[id].name))) + (together ? ' · together' : '') + '</span>' : '';
+    const st = histStatus(i);
+    const amt = st === 'paid' ? (kid && !together ? paidOf(i, kidId) : (i.paidTotal != null ? i.paidTotal : i.cents)) : (kid && together ? E.chorePayout(S, i.cents, ids.length).shares[Math.max(0, ids.indexOf(kidId))] : i.cents);
+    const label = st === 'paid' ? 'Paid ✓' : st === 'waiting' ? 'Waiting' : 'Not yet';
+    const t = taskTime(i);
+    html += '<li class="chore hist ' + st + '"><div class="chore-m"><b>' + esc(i.title) + '</b><small class="hist-who">' + who + (t ? '<span class="hist-time">' + esc(clock(t)) + '</span>' : '') + '</small>' + (st === 'notyet' && i.note ? '<small class="chore-note">Not yet: ' + esc(i.note) + '</small>' : '') + '</div><div class="hist-r"><span class="hist-amt">' + fmt(amt) + '</span><span class="hist-st ' + st + '">' + label + '</span></div></li>';
+  }
+  if (lastDay !== null) html += '</ul></section>';
+  return (ui.screen === 'parent' && !parentPeek() ? '' : '<div class="sub-top hist-top"><button type="button" class="pill" data-act="taskHistoryBack">‹ Earn</button><b>🕘 Task history' + (kid && ui.screen === 'parent' ? ' · ' + esc(kid.name) : '') + '</b></div>')
+    + (rows.length ? html : '<section class="card"><p class="muted">No finished tasks yet. When a task is done, it shows up here.</p></section>');
+}
 // -- family board
 async function loadBoard() {
   if (!isReal()) return;
@@ -1315,7 +1360,7 @@ function boardView() {
   const acts = `<button class="btn primary kiosk-add" data-act="kioskAdd">+ Add task</button>${exit}<button class="pill" data-act="kioskParents">Parents</button>`;
   const top = `<header class="kiosk-top"><div class="kiosk-id"><span class="board-brand">Family kiosk</span><h1>Tasks to earn</h1><p>${bits.join(' · ')}</p></div><div class="kiosk-acts">${acts}</div></header>`;
   if (!b) return `<main class="board kiosk">${top}<p class="board-hint">${ui.boardErr ? esc(ui.boardErr) : 'Loading the family kiosk…'}</p></main>`;
-  const tasks = kioskTasks(b), waiting = tasks.filter(i => i.status === 'pending').length;
+  const tasks = kioskTasks(b).filter(i => i.status !== 'approved' || isRecentTask(i)), waiting = tasks.filter(i => i.status === 'pending').length;
   const sum = [waiting ? plural(waiting, 'task') + ' waiting for a parent' : '', b.earnedTodayCents ? 'Earned today ' + fmt(b.earnedTodayCents) : ''].filter(Boolean).join(' · ');
   const grid = tasks.length ? `<ul class="kiosk-grid">${tasks.map(i => kioskCard(i, b)).join('')}</ul>` : `<p class="board-hint kiosk-empty">No tasks right now. A parent can add one with + Add task.</p>`;
   const mine = !can && (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}: open my bank">${avatar(k)}<b>${esc(k.name)}</b></button>`).join('')}</footer>` : '';
@@ -2556,7 +2601,9 @@ const A = {
     ui.parent = p; ui.screen = 'parent'; ui.ptab = 'overview';
   },
   key(el) { return pinEntry(el.dataset.v); },
-  tab(el) { ui.tab = el.dataset.t; ui.stmt = null; ui.charity = null; scrollTo(0, 0); },
+  tab(el) { ui.tab = el.dataset.t; ui.stmt = null; ui.charity = null; ui.kidHistory = false; scrollTo(0, 0); },
+  taskHistory(el) { if (ui.screen === 'kid' || parentPeek()) { ui.kidHistory = true; ui.tab = 'chores'; } else { ui.ptab = 'history'; } scrollTo(0, 0); },
+  taskHistoryBack() { if (ui.screen === 'kid' || parentPeek()) { ui.kidHistory = false; ui.tab = 'chores'; } else { ui.ptab = 'chores'; } scrollTo(0, 0); },
   ptab(el) { ui.ptab = el.dataset.t; scrollTo(0, 0); },
   kidSettings() { kidSettingsSheet(); return true; },
   openGrow() { ui.tab = 'grow'; ui.stmt = null; scrollTo(0, 0); },
@@ -3131,17 +3178,18 @@ function syncDemoBanner() {
 function render() {
   if (X && ui.screen === 'parent') X.onState();
   syncFeatures(); syncDemoBanner(); if (ui.screen === 'parent' && ui.ptab === 'settings') setTimeout(initRuleTabs, 0);
-  if (ui.ptab === 'chores' && !E.choresOn(S)) ui.ptab = 'overview';
+  if ((ui.ptab === 'chores' || ui.ptab === 'history') && !E.choresOn(S)) ui.ptab = 'overview';
   if (ui.screen === 'board' && !E.choresOn(S)) { ui.screen = 'home'; ui.boardMode = false; ui.board = null; }
   applyEmojiOverrides();
   if (!isReal() && S.chores) E.spawnChores(S);
   const app = $('#app'); const scr = ui.screen; let html;
   if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho(); else if (scr === 'pair') html = viewPair(); else if (scr === 'scan') html = viewScan(); else if (scr === 'setup') html = viewSetup(); else if (scr === 'parentSignIn') html = viewParentSignIn();
-  else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : (ui.tab === 'chores' && !E.choresOn(S) ? (ui.tab = 'home') : 0, 0) || { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, chores: kidChores, stmts: kidStmts }[ui.tab](k)); }
+  else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : (ui.tab === 'chores' && ui.kidHistory && E.choresOn(S) ? taskHistoryView(k.id) : 0) || (ui.tab === 'chores' && !E.choresOn(S) ? (ui.tab = 'home') : 0, 0) || { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, chores: kidChores, stmts: kidStmts }[ui.tab](k)); }
   else if (scr === 'board') html = boardView();
   else if (scr === 'admin') html = X.adminView();
   else if (ui.ptab === 'settings') html = parentShell(pSettings());
   else if (ui.ptab === 'chores') html = parentShell(pChores());
+  else if (ui.ptab === 'history') html = parentShell(taskHistoryView(null));
   else if (ui.pKid && S.kids[ui.pKid]) html = parentShell(pKidDetail(S.kids[ui.pKid]));
   else html = parentShell(pOverview());
   app.className = 'screen-' + scr + (scr === 'parent' && ui.ptab === 'settings' ? ' ptab-settings' : ''); app.innerHTML = html;
