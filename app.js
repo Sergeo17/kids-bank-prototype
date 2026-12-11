@@ -153,7 +153,6 @@ let pinSubmitting = false;
 function paintPin() {
   const dots = document.querySelector('.dots');
   const err = document.querySelector('.pin-err');
-  const inp = document.getElementById('pin-type');
   const nd = pinDotCount();
   if (dots) {
     if (dots.children.length !== nd) {
@@ -165,16 +164,14 @@ function paintPin() {
     dots.classList.toggle('busy', !!(ui.busy || pinSubmitting));
   }
   if (err) err.textContent = ui.pinErr || ' ';
-  if (inp && inp.value !== ui.pin) inp.value = ui.pin;
   const ok = document.querySelector('.key-ok');
   if (ok) ok.classList.toggle('quiet', !!pinExpected());
 }
-function focusPinInput() {
+/** PIN screens use only the on-screen keypad: if a text field still has focus (iOS would keep its keyboard up), let it go. */
+function blurPinKeyboard() {
   if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
-  const inp = document.getElementById('pin-type');
-  if (!inp || ui.busy) return;
-  inp.value = ui.pin;
-  try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) {} }
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && typeof a.blur === 'function') a.blur();
 }
 function submitPin() {
   if (ui.busy || pinSubmitting) return true;
@@ -220,27 +217,12 @@ function pinEntry(v) {
   if (expected && ui.pin.length === expected) return submitPin();
   return true;
 }
-function onPinInput(e) {
-  if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
-  if (ui.busy || pinSubmitting) { e.target.value = ui.pin; return; }
-  const digits = String(e.target.value || '').replace(/\D/g, '').slice(0, pinMax());
-  ui.pin = digits;
-  ui.pinErr = '';
-  paintPin();
-  const expected = pinExpected();
-  if (expected && ui.pin.length === expected) submitPin();
-}
 function keypad() {
-  const expected = pinExpected(), max = pinMax(), nd = pinDotCount();
+  const expected = pinExpected(), nd = pinDotCount();
   const showOk = ui.screen === 'parentCode' && !expected;
   const dots = Array.from({ length: nd }, (_, i) => `<i class="dot ${i < ui.pin.length ? 'on' : ''}"></i>`).join('');
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'x', '0', 'b'].map(k => k === 'x' ? (showOk ? '<button class="key key-ok" data-act="key" data-v="ok" aria-label="OK">OK</button>' : '<span></span>') : k === 'b' ? '<button class="key key-alt" data-act="key" data-v="back" aria-label="Delete">⌫</button>' : `<button class="key" data-act="key" data-v="${k}">${k}</button>`).join('');
-  const label = ui.screen === 'pin' || (ui.screen === 'parentCode' && remOk()) ? 'PIN' : 'Passcode';
   return `<div class="pin-entry">
-    <form class="pin-type-form" action="#" autocomplete="off">
-      <label class="sr-only" for="pin-type">${label}</label>
-      <input id="pin-type" class="pin-type" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="${max}" enterkeyhint="${showOk ? 'done' : 'go'}" autocapitalize="off" autocorrect="off" spellcheck="false" value="">
-    </form>
     <div class="dots ${ui.pinErr ? 'shake' : ''} ${ui.busy ? 'busy' : ''}" aria-hidden="true">${dots}</div>
   </div><p class="pin-err" role="status">${esc(ui.pinErr) || '&nbsp;'}</p><div class="keypad">${keys}</div>`;
 }
@@ -2881,7 +2863,7 @@ function afterRender() {
   if (ui.screen === 'pair') { drawPairQr(); startPairClock(); } else stopPairClock();
   if (ui.screen === 'scan' && !ui.busy) startScan();
   else if (ui.screen !== 'scan') stopScan();
-  if (ui.screen === 'pin' || ui.screen === 'parentCode') focusPinInput();
+  blurPinKeyboard();
   drawInviteQr(); drawGoogleButton();
   if (ui.tour) drawTour(false); else maybeAutoTour();
 }
@@ -3072,7 +3054,6 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { if (e.target.matches && e.target.matches('input[data-gp-file]')) { const file = e.target.files && e.target.files[0]; if (!file) return; const f = document.getElementById('gp-form'); squarePhoto(file).then(ph => { gpPhoto(f, ph); gpPreview(f); }).catch(err => toast(err.message, true)); e.target.value = ''; return; } if (e.target.matches('input[data-act=featureToggle]')) { let r; try { r = A.featureToggle(e.target); } catch (err) { handleErr(err); render(); return; } r.then(() => { persist(); render(); }, err => { handleErr(err); persist(); render(); }); return; } if (e.target.matches('input[data-act=toggleKitchen]')) { A.toggleKitchen(e.target); render(); return; } if (e.target.matches('form[data-form=chore] input[name=assignment]')) { const f = e.target.form, o = e.target.value === 'open'; f.querySelector('.who-assigned').classList.toggle('hide', o); f.querySelector('.who-open').classList.toggle('hide', !o); return; } if (e.target.matches('form[data-form=chore] select[name=kind]')) { const f = e.target.form, k = e.target.value; f.querySelector('.kind-days').classList.toggle('hide', k !== 'days'); f.querySelector('.kind-once').classList.toggle('hide', k !== 'once'); return; } const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]'); if (rf) rf.dispatchEvent(new Event('input', { bubbles: true })); if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
 document.addEventListener('input', e => {
-  if (e.target && e.target.id === 'pin-type') { onPinInput(e); return; }
   { const fe = e.target && e.target.closest && e.target.closest('form[data-form]'); const er = fe && fe.querySelector('.form-err'); if (er && er.textContent) er.textContent = ''; }
   if (e.target && e.target.id === 'gp-q') { gpGrid(document.getElementById('gp-form')); return; }
   if (e.target && e.target.closest && e.target.closest('#gp-form') && /^(name|amt)$/.test(e.target.name || '')) gpPreview(document.getElementById('gp-form'));
@@ -3089,16 +3070,11 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => { if (ui.tour) { if (e.key === 'Escape') endTour(false); else if (e.key === 'ArrowRight' || e.key === 'Enter') { tourGo(1); e.preventDefault(); } else if (e.key === 'ArrowLeft') tourGo(-1); return; }
   if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target && e.target.id === 'pin-type') {
-    if (e.key === 'Enter') { e.preventDefault(); pinEntry('ok'); }
-    return;
-  }
   if (e.key === 'Backspace') { e.preventDefault(); pinEntry('back'); }
   else if (e.key === 'Enter') { e.preventDefault(); pinEntry('ok'); }
   else if (/^[0-9]$/.test(e.key)) { e.preventDefault(); pinEntry(e.key); }
 });
 document.addEventListener('submit', e => {
-  if (e.target && e.target.closest('form.pin-type-form')) { e.preventDefault(); pinEntry('ok'); return; }
   const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
   const showErr = err => { if (err && (err.code === 'session' || err.code === 'family')) { handleErr(err); render(); return; } const p = document.querySelector(`form[data-form="${f.dataset.form}"] .form-err`) || f.querySelector('.form-err'); if (p) p.textContent = err.message; else toast(err.message, true); };
   if (ui.busy) { toast('Hang on — still saving…'); return; }
