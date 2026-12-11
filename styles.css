@@ -841,3 +841,42 @@ body:has(.shell.kid) .sync-err{display:none!important}
 /* v18 Earn: Pays stepper in 25 cent steps + quick amount chips */
 .pay-step{display:flex;align-items:stretch;gap:8px}.pay-step .stp-b{border:3px solid var(--line);border-radius:16px;width:52px;min-height:48px;height:auto;flex:0 0 auto}.pay-step .amt-in{flex:1;min-width:0}.pay-step .amt-in input{text-align:center;font-weight:800;font-size:1.2rem}
 .pay-chips{display:flex;flex-wrap:nowrap;gap:6px;margin-top:8px}.pay-chips .chip{border:2px solid transparent;padding:7px 0;flex:1 1 0;text-align:center;min-height:36px;font-size:.9rem;cursor:pointer}.pay-chips .chip.on{background:var(--pink);color:#fff;border-color:var(--pink)}
+
+/* ---- v18 Kiosk mode: communal iPad, landscape first, tasks first ---- */
+.kiosk{max-width:1180px;margin:0 auto;padding:22px 26px 40px}
+.kiosk-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:6px}
+.kiosk-top h1{margin:2px 0 0;font-size:clamp(1.9rem,4vw,2.7rem);letter-spacing:-.02em;line-height:1.05}
+.kiosk-top p{margin:4px 0 0;color:var(--muted);font-weight:700}
+.kiosk-acts{display:flex;align-items:center;gap:10px;flex:none}
+.kiosk-add{min-height:54px;padding:0 24px;font-size:1.1rem;white-space:nowrap}
+.kiosk-acts .pill{min-height:44px;padding:0 16px;white-space:nowrap}
+.kiosk-sum{margin:2px 0 14px;color:var(--muted);font-weight:800}
+.kiosk-grid{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:768px) and (orientation:landscape),(min-width:900px){.kiosk-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
+.kt{display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--card);border-radius:24px;padding:16px 18px 16px 22px;min-height:104px;box-shadow:var(--sh);border-left:8px solid var(--pink)}
+.kt.pending{border-left-color:var(--yellow,#f5b942)}.kt.approved{border-left-color:var(--save-ink,#2e9e6b);opacity:.92}
+.kt-m{min-width:0;flex:1}.kt-m b{display:block;font-size:1.35rem;letter-spacing:-.01em;line-height:1.2;overflow-wrap:anywhere}
+.kt-m small{display:block;margin-top:3px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:.72rem}
+.kt.approved .kt-m b{text-decoration:line-through;text-decoration-thickness:2px;opacity:.6}
+.kt-r{display:flex;align-items:center;gap:12px;flex:none;max-width:60%}
+.kt-pay{font-size:1.6rem;font-weight:900;color:var(--save-ink);letter-spacing:-.01em}
+.kt-done{min-width:128px;min-height:60px;font-size:1.25rem;border-radius:20px}
+.kt-undo{min-height:48px;padding:0 20px;font-size:1rem}
+.kt-who{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;text-align:right}
+.kt-who .avatar{--s:36px}.kt-who b{font-size:1.1rem}.kt-amp{color:var(--muted);font-weight:800}
+.kt-st{flex-basis:100%;color:var(--muted);font-weight:800;font-size:.92rem}
+.kt-who.paid .kt-st{color:var(--save-ink)}
+.kt-acts{display:flex;gap:8px}
+.kiosk-foot{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:28px;color:var(--muted);font-weight:800;flex-wrap:wrap}
+.kid-chip{display:inline-flex;align-items:center;gap:8px;background:var(--card);border-radius:99px;padding:6px 16px 6px 8px;min-height:48px;box-shadow:var(--sh);font-size:1rem;color:var(--ink)}
+.kid-chip .avatar{--s:34px}
+.kiosk-empty{margin-top:40px;font-size:1.3rem}
+@media(max-width:560px){.kiosk{padding:16px 14px 30px}.kiosk-top{flex-direction:column;align-items:stretch}.kiosk-acts{justify-content:space-between}.kt{flex-wrap:wrap}.kt-r{max-width:100%;width:100%;justify-content:space-between}}
+.who-task{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:2px 0 14px;font-size:1.15rem}.who-task span{font-weight:900;color:var(--save-ink)}
+.who-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:0 0 14px}
+.who-pick{display:flex;flex-direction:column;align-items:center;gap:8px;background:var(--card);border-radius:24px;padding:18px 10px;border:3px solid var(--line);min-height:150px;justify-content:center}
+.who-pick:active{border-color:var(--c,var(--pink));transform:scale(.98)}.who-pick .avatar.xl{--s:84px}.who-pick b{font-size:1.4rem}
+.kp .keypad{grid-template-columns:repeat(3,76px);gap:10px}.kp .key{height:62px;font-size:1.6rem}.kp-note{text-align:center;margin:0 0 4px}
+@media(orientation:landscape) and (max-height:820px){.sheet{max-height:94vh}}
+#app.screen-board{max-width:none}
+.kt-m{flex:1 1 0}.kt-r{flex:0 1 auto}

@@ -405,10 +405,31 @@ console.log('goal waterfall tests passed');
   assert.match(app, /<b>Tasks to earn<\/b><button class="pill" data-act="choreAdd">/, 'parent list heading');
   assert.match(app, /act\.length \? 'Manage tasks' : '\+ Add a task'/, 'parent home buttons');
   assert.match(app, /openChoreList\(\) \{[^}]*choreSheet\(null\)/, '+ Add a task opens the New task sheet when there are no tasks');
-  const form = app.slice(app.indexOf('function choreForm(c) {'), app.indexOf('function choreSheet(c)'));
+  const form = app.slice(app.indexOf('function choreForm(c'), app.indexOf('function choreSheet(c)'));
   assert.ok(!form.includes('name="who"') && !form.includes('Who'), 'no Who picker in the task form');
   assert.match(form, /<label>Task name<\/label>/); assert.match(form, /step="0\.25"/); assert.match(form, /data-act="payStep"/); assert.match(form, /data-act="paySet"/);
   assert.match(app, /const args = \{ title, cents, assignment: 'open', kids: \[\] \}/, 'every task is open to any kid');
   assert.equal(E.CHORE_DEFAULT_CENTS, 25);
   console.log('earn tasks tests passed');
+}
+
+{ // v18 kiosk mode: tasks first, "Who did this?", parent PIN for + Add task, no chores wording
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const view = app.slice(app.indexOf('const KIOSK_STATE'), app.indexOf('// ---------- tours'));
+  for (const bad of ['Tap your name to check off', 'Waiting for approval<', 'grab it']) assert.ok(!view.includes(bad), 'old board copy: ' + bad);
+  for (const want of ['Family kiosk', 'Tasks to earn', '+ Add task', 'data-act="kioskDone"', 'data-act="kioskUndo"', 'Waiting for a parent', 'Open my bank', 'No tasks right now']) assert.ok(view.includes(want), 'kiosk view has: ' + want);
+  assert.match(app, /Who did this\?/); assert.match(app, /data-act="kioskPick"/);
+  assert.match(app, /kioskPinSheet/); assert.match(app, /data-act="kpKey"/); assert.ok(!/kioskPinSheet\(\) \{[^}]*<input/.test(app), 'PIN confirm has no text field');
+  assert.match(app, /choreForm\(null, 'kioskTask'\)/); assert.match(app, /async kioskTask\(fd\)/);
+  assert.match(app, /'kioskDone'/); assert.match(app, /Kiosk mode: this iPad opens the family kiosk first/);
+  // demo engine path the kiosk uses: Done names the kid, Undo frees it, a parent approves
+  const s = on(NS(E.fromYMD(2026, 12, 5))); const by = 'Sergio';
+  s.chores = []; s.choreItems = [];
+  const c = E.createChore(s, { title: 'Do the dishes', cents: 50, assignment: 'open', schedule: { kind: 'anytime' } }, by);
+  const it = s.choreItems.find(i => i.choreId === c.id);
+  E.completeChore(s, it.id, 'amelia'); assert.deepEqual(it.claimers, ['amelia']); assert.equal(it.status, 'pending');
+  E.uncompleteChore(s, it.id, (it.claimers || [])[0] || it.kid); assert.equal(it.status, 'todo'); assert.deepEqual(it.claimers, []);
+  const board = E.choreBoard(s); assert.ok(board.openChores.find(i => i.id === it.id));
+  console.log('kiosk tests passed');
 }

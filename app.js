@@ -326,7 +326,7 @@ function viewHome() {
   return `<main class="home"><header class="brand"><div class="logo ck" role="img" aria-label="Centsible Kids">CK</div><h1>${BRAND}</h1><p>A family bank just for you</p></header>
   <h2 class="ask">${isReal() ? 'Who’s using Centsible?' : 'Who’s banking today?'}</h2>${isReal() ? whoGrid(false, true) : `<div class="kid-picks">${kids}</div>
   <button class="grownups" data-act="parentLogin">🔒 Parents</button>`}
-  ${E.choresOn(S) ? '<button class="grownups" data-act="openBoard">Family board</button>' : ''}
+  ${E.choresOn(S) ? '<button class="grownups" data-act="openBoard">Family kiosk</button>' : ''}
   ${isReal() ? (kidList().length ? '' : `<p class="info">${profiles ? 'No kids yet — a parent can add them after signing in.' : 'Connecting to your family bank…'}</p>`) + '<p class="fine">Our family bank · money is tracked by Mom and Dad, not a real bank.</p>'
     : `<aside class="hint"><b>Demo hint</b><span>Cora PIN <code>1111</code> · Amelia PIN <code>2222</code> · Parent passcode <code>0000</code></span></aside>
   <p class="fine">Pretend money — no real bank. Demo data only.</p>`}</main>`;
@@ -1253,16 +1253,16 @@ function pChores() {
   const approvals = choreApproveRows();
   const defRows = act.map(c => '<li class="chore-def"><div class="tx-m"><b>' + esc(c.title) + '</b><small>' + fmt(c.cents) + ' · ' + esc(oftenText(c)) + (c.assignment !== 'open' && (c.kids || []).length === 1 && S.kids[c.kids[0]] ? ' · Only ' + esc(S.kids[c.kids[0]].name) : '') + '</small></div><div class="actions tight"><button class="btn small" data-act="choreEdit" data-id="' + c.id + '">Edit</button><button class="btn small" data-act="choreRetireAsk" data-id="' + c.id + '">Remove</button></div></li>').join('');
   return '<section class="card" data-tour="p-chore-wait"><div class="card-h"><b>Waiting for approval</b></div>' + (approvals ? '<ul class="txs preqs">' + approvals + '</ul>' : '<p class="muted">Nothing waiting. When a kid taps Done, it shows up here.</p>') + '</section>'
-    + '<section class="card"><div class="card-h"><b>Tasks to earn</b><button class="pill" data-act="choreAdd">+ Add</button></div>' + (defRows ? '<ul class="chore-defs">' + defRows + '</ul>' : '<p class="muted">Start with one or two, like “Take out the garbage” once a week.</p>') + '</section>';
+    + '<section class="card"><div class="card-h"><b>Tasks to earn</b><button class="pill" data-act="choreAdd">+ Add</button></div>' + (defRows ? '<ul class="chore-defs">' + defRows + '</ul>' : '<p class="muted">Start with one or two, like “Take out the garbage” once a week.</p>') + '<button class="link kiosk-link" data-act="openBoard">Open the family kiosk (for a shared iPad)</button></section>';
 }
 function payChipsPaint(f) { const c = E.parseCents(f.elements.amt.value); f.querySelectorAll('.pay-chips .chip').forEach(b => { const on = c !== null && +b.dataset.v === c; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); const dec = f.querySelector('.pay-step [data-d="-25"]'); if (dec) dec.disabled = c !== null && c <= 25; }
-function choreForm(c) {
+function choreForm(c, formName = 'chore') {
   const def = Number.isInteger(S.settings.choreDefaultCents) ? S.settings.choreDefaultCents : E.CHORE_DEFAULT_CENTS;
   const kind = c ? c.kind : 'anytime', legacyKind = c && !OFTEN_LABEL[c.kind];
   const radio = (name, v, label, on) => '<label><input type="radio" name="' + name + '" value="' + esc(v) + '"' + (on ? ' checked' : '') + '><span>' + esc(label) + '</span></label>';
   const often = (legacyKind ? radio('often', 'keep', scheduleText(c), true) : '') + E.CHORE_SIMPLE_KINDS.map(v => radio('often', v, OFTEN_LABEL[v], !legacyKind && kind === v)).join('');
   const sugg = c ? '' : '<div class="sugg">' + E.CHORE_SUGGESTIONS.map((s, n) => '<button type="button" class="chip" data-act="choreSuggest" data-n="' + n + '">' + esc(s.title) + '</button>').join('') + '</div>';
-  return '<form data-form="chore" class="form chore-form"><input type="hidden" name="id" value="' + (c ? c.id : '') + '">'
+  return '<form data-form="' + formName + '" class="form chore-form"><input type="hidden" name="id" value="' + (c ? c.id : '') + '">'
     + '<label>Task name</label><input name="title" maxlength="60" required placeholder="Do the dishes" value="' + (c ? esc(c.title) : '') + '">' + sugg
     + '<label>Pays</label><div class="pay-step"><button type="button" class="stp-b" data-act="payStep" data-d="-25" aria-label="Pays 25 cents less">−</button><div class="amt-in"><span>$</span><input name="amt" inputmode="decimal" step="0.25" required value="' + ((c ? c.cents : def) / 100).toFixed(2) + '" aria-label="Pays"></div><button type="button" class="stp-b" data-act="payStep" data-d="25" aria-label="Pays 25 cents more">+</button></div><div class="pay-chips">' + [25, 50, 75, 100, 200].map(v => '<button type="button" class="chip' + ((c ? c.cents : def) === v ? ' on' : '') + '" data-act="paySet" data-v="' + v + '" aria-pressed="' + ((c ? c.cents : def) === v) + '">' + fmt(v) + '</button>').join('') + '</div>'
     + '<label>How often</label><div class="seg often">' + often + '</div>'
@@ -1281,45 +1281,89 @@ async function loadBoard() {
 }
 const parentIn = () => isReal() ? !!(sess && sess.role === 'parent') : !!ui.parent;
 function boardData() { if (isReal()) return ui.board; const b = E.choreBoard(S); return { ...b, familyName: 'Our family', canApprove: !!ui.parent }; }
+// ---------- Kiosk mode (v18): a communal iPad, tasks first, nobody is "logged in" ----------
+const KIOSK_STATE = { todo: 0, pending: 1, approved: 2 };
+function kioskTasks(b) {
+  const seen = new Set(), out = [];
+  const add = (i, kid) => { if (!i || seen.has(i.id) || !(i.status in KIOSK_STATE)) return; seen.add(i.id); out.push({ ...i, _kid: kid || i.kid || '' }); };
+  (b.openChores || []).forEach(i => add(i));
+  (b.kids || []).forEach(k => (k.chores || []).filter(i => !i.open).forEach(i => add(i, k.id)));
+  return out.sort((x, y) => (KIOSK_STATE[x.status] - KIOSK_STATE[y.status]) || String(x.title).localeCompare(String(y.title)));
+}
+function kioskCard(i, b, can) {
+  const byId = Object.fromEntries((b.kids || []).map(k => [k.id, k]));
+  const ids = (i.claimers && i.claimers.length ? i.claimers : [i._kid]).filter(Boolean);
+  const kids = ids.map(id => byId[id]).filter(Boolean);
+  const who = kids.length ? kids.map(k => avatar(k) + '<b>' + esc(k.name) + '</b>').join('<span class="kt-amp">&amp;</span>') : '';
+  const hint = OFTEN_HINT[i.kind || choreKindOf(i)] || '';
+  const head = `<div class="kt-m"><b>${esc(i.title)}</b><small>${esc(hint)}</small></div>`;
+  let right;
+  if (i.status === 'todo') right = `<span class="kt-pay">${fmt(i.cents)}</span><button class="btn primary kt-done" data-act="kioskDone" data-i="${esc(i.id)}" data-k="${esc(i.open ? '' : i._kid)}" aria-label="Done: ${esc(i.title)}, pays ${fmt(i.cents)}">Done</button>`;
+  else if (i.status === 'pending') right = `<span class="kt-who">${who}<span class="kt-st">Waiting for a parent</span></span>${can ? '<span class="kt-acts">' + approveBtns(i) + '</span>' : `<button class="btn kt-undo" data-act="kioskUndo" data-i="${esc(i.id)}" aria-label="Undo: ${esc(i.title)}">Undo</button>`}`;
+  else right = `<span class="kt-who paid">${who}<span class="kt-st">Paid ${fmt(i.paidTotal != null ? i.paidTotal : i.cents)} ✓</span></span>`;
+  return `<li class="kt ${i.status}">${head}<div class="kt-r">${right}</div></li>`;
+}
 function boardView() {
-  const b = boardData(), can = parentIn();
-  const lock = kitchenOn();
-  const top = `<header class="board-top"><div><span class="board-brand">Centsible Kids</span><h1>${b ? fmtDayLong(b.today) : 'Family board'}</h1>${b && b.familyName ? `<p>${esc(b.familyName)}</p>` : ''}</div>
-    <div class="board-acts">${can ? (lock ? '<button class="pill" data-act="home">Lock</button>' : '<button class="pill" data-act="closeBoard">‹ Back</button>') : `${lock ? '' : '<button class="pill" data-act="closeBoard">‹ Back</button>'}<button class="pill" data-act="parentLogin">Parents</button>`}</div></header>`;
-  if (!b) return `<main class="board">${top}<p class="board-hint">${ui.boardErr ? esc(ui.boardErr) : 'Loading the family board…'}</p></main>`;
-  // The board is about earning: it shows what chores pay and what was earned, never anyone's balances.
-  const bon = b.teamBonus && b.teamBonus.on && b.teamBonus.pct > 0 ? b.teamBonus.pct : 0;
-  const chip = bon ? `<span class="team-chip">Together +${bon}%</span>` : '';
-  const shareOf = (i, kid) => { const s = ((i.payout && i.payout.shares) || []).find(x => x.kid === kid); return s ? s.cents : i.cents; };
-  const grabItems = (b.openChores || []).filter(i => i.status === 'todo');
-  const grabCard = i => {
-    const n = (i.claimerNames || []).length;
-    const body = `<span class="grab-amt xl">${fmt(i.cents)}</span><span class="grab-m"><b>${esc(i.title)}</b><small>${n ? esc(andList(i.claimerNames)) + (n > 1 ? ' are' : ' is') + ' on it' : 'Up for grabs'}</small>${n && !bon ? '' : chip}</span>`;
-    return can ? `<li class="grab-card${n ? ' taken' : ''}">${body}</li>`
-      : `<li><button class="grab-card${n ? ' taken' : ''}" data-act="boardGrab" data-i="${esc(i.id)}" aria-label="${esc(i.title)}, pays ${fmt(i.cents)}. Tap to take it">${body}<span class="grab-cta">${n ? 'Join' : 'I’ll do it'}</span></button></li>`;
-  };
-  const grabs = grabItems.length ? `<section class="board-grabs"><h2>Up for grabs</h2><ul class="grab-grid">${grabItems.map(grabCard).join('')}</ul></section>` : '';
-  const earn = `<div class="board-earn"><span>Earned today<b>${fmt(b.earnedTodayCents || 0)}</b></span><span>This week<b>${fmt(b.earnedWeekCents || 0)}</b></span></div>`;
-  const tiles = b.kids.map(k => {
-    const items = k.chores.filter(i => i.status !== 'skipped' && i.status !== 'cancelled' && i.status !== 'missed');
-    const total = items.length, done = items.filter(i => i.status === 'approved').length, pct = total ? Math.round(100 * done / total) : 0;
-    const who = `${avatar(k, 'xl')}<span class="bw-n"><b>${esc(k.name)}</b><small>${total ? done + ' of ' + total + ' done' : 'No tasks today'}${k.earnedTodayCents ? ' · earned ' + fmt(k.earnedTodayCents) : ''}</small></span>`;
-    const rows = items.map(i => {
-      const st = i.status === 'approved' ? '<span class="chore-st paid">Paid ✓</span>' : i.status === 'pending' ? (can ? `<span class="chore-acts">${approveBtns(i)}</span>` : '<span class="chore-st">Waiting for approval</span>') : '';
-      const mark = i.status === 'approved' ? '✓' : i.status === 'pending' ? '…' : '';
-      const chk = `<span class="chore-check ${i.status === 'approved' ? 'done' : i.status === 'pending' ? 'wait' : ''}" aria-hidden="true">${mark}</span>`;
-      const mates = (i.claimerNames || []).filter(n => n !== k.name);
-      const sub = (i.status === 'approved' ? 'Earned ' + fmt(shareOf(i, k.id)) : fmt(i.cents)) + (mates.length ? ' · with ' + andList(mates) : '') + (i.dueTime ? ' · by ' + timeLabel(i.dueTime) : '');
-      const body = `${chk}<div class="chore-m"><b>${esc(i.title)}</b><small>${esc(sub)}</small></div>`;
-      return `<li class="board-chore ${i.status}">${can || i.status !== 'todo' ? `<div class="bc-in">${body}</div>` : `<button class="bc-in" data-act="boardKid" data-k="${k.id}" aria-label="${esc(k.name)}: ${esc(i.title)}. Tap to sign in and check it off">${body}</button>`}${st}</li>`;
-    }).join('');
-    return `<section class="board-kid" style="--c:${k.color}">${can ? `<div class="board-who">${who}</div>` : `<button class="board-who" data-act="boardKid" data-k="${k.id}" aria-label="${esc(k.name)} — sign in">${who}</button>`}
-      <div class="board-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
-      <ul class="board-chores">${rows || '<li class="board-empty">Nothing to do today 🎉</li>'}</ul></section>`;
-  }).join('');
-  const banner = b.pendingCount && !can ? `<p class="board-banner">${plural(b.pendingCount, 'task')} waiting for a parent to check</p>` : '';
-  return `<main class="board">${top}${banner}${earn}${grabs}<div class="board-grid">${tiles || '<p class="board-hint">Add kids in Settings to see them here.</p>'}</div>
-    ${can ? '' : '<p class="board-hint">Tap your name to check off tasks, or tap a task above to grab it.</p>'}</main>`;
+  const b = boardData(), can = parentIn(), lock = kitchenOn();
+  const bits = [];
+  if (b && b.familyName) bits.push(esc(b.familyName));
+  if (b) bits.push(esc(fmtDayLong(b.today)));
+  const acts = `<button class="btn primary kiosk-add" data-act="kioskAdd">+ Add task</button>${can ? (lock ? '<button class="pill" data-act="home">Lock</button>' : '<button class="pill" data-act="closeBoard">‹ Back</button>') : `${lock ? '' : '<button class="pill" data-act="closeBoard">‹ Back</button>'}<button class="pill" data-act="parentLogin">Parents</button>`}`;
+  const top = `<header class="kiosk-top"><div class="kiosk-id"><span class="board-brand">Family kiosk</span><h1>Tasks to earn</h1><p>${bits.join(' · ')}</p></div><div class="kiosk-acts">${acts}</div></header>`;
+  if (!b) return `<main class="board kiosk">${top}<p class="board-hint">${ui.boardErr ? esc(ui.boardErr) : 'Loading the family kiosk…'}</p></main>`;
+  const tasks = kioskTasks(b), waiting = tasks.filter(i => i.status === 'pending').length;
+  const sum = [waiting ? plural(waiting, 'task') + ' waiting for a parent' : '', b.earnedTodayCents ? 'Earned today ' + fmt(b.earnedTodayCents) : ''].filter(Boolean).join(' · ');
+  const grid = tasks.length ? `<ul class="kiosk-grid">${tasks.map(i => kioskCard(i, b, can)).join('')}</ul>` : `<p class="board-hint kiosk-empty">No tasks right now. A parent can add one with + Add task.</p>`;
+  const mine = !can && (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}: open my bank">${avatar(k)}<b>${esc(k.name)}</b></button>`).join('')}</footer>` : '';
+  return `<main class="board kiosk">${top}${sum ? `<p class="kiosk-sum">${sum}</p>` : ''}${grid}${mine}</main>`;
+}
+// "Who did this?": the kiosk never assumes a signed-in kid. Whoever taps Done says who they are.
+async function kioskCall(name, a) {
+  if (!isReal()) {
+    if (name === 'kioskDone') E.completeChore(S, a.itemId, a.kid);
+    else { const it = (S.choreItems || []).find(x => x.id === a.itemId); if (!it) throw new Error('Unknown task.'); E.uncompleteChore(S, a.itemId, (it.claimers || [])[0] || it.kid); }
+    persist(); render(); return;
+  }
+  if (!dev || !dev.deviceToken) throw new Error('This device is not set up yet.');
+  await apiCall(name, { args: { deviceToken: dev.deviceToken, ...a } });
+  await loadBoard();
+}
+const kioskFind = id => { const b = boardData(); return b ? kioskTasks(b).find(i => i.id === id) : null; };
+function kioskWhoSheet(i, b) {
+  const kids = (b.kids || []).map(k => `<button type="button" class="who-pick" style="--c:${k.color}" data-act="kioskPick" data-i="${esc(i.id)}" data-k="${esc(k.id)}" aria-label="${esc(k.name)} did it">${avatar(k, 'xl')}<b>${esc(k.name)}</b></button>`).join('');
+  sheet(`<div class="sheet-h"><b>Who did this?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task"><b>${esc(i.title)}</b><span>${fmt(i.cents)}</span></p><div class="who-grid">${kids}</div><button class="btn wide" data-act="closeSheet">Cancel</button>`);
+}
+// Parent PIN confirm for "+ Add task". Own keypad (no text field, so no iOS keyboard).
+const kpLen = () => !isReal() ? (String(S.parentCode || '').length || 4) : (rem && rem.pinLen >= 4 && rem.pinLen <= 6 ? rem.pinLen : null);
+function kpHtml() {
+  const kp = ui.kp || { pin: '', err: '', len: 4 }, nd = kp.len || Math.max(4, kp.pin.length || 4);
+  const dots = Array.from({ length: nd }, (_, n) => `<i class="dot ${n < kp.pin.length ? 'on' : ''}"></i>`).join('');
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'x', '0', 'b'].map(k => k === 'x' ? (kp.len ? '<span></span>' : '<button class="key key-ok" data-act="kpKey" data-v="ok" aria-label="OK">OK</button>') : k === 'b' ? '<button class="key key-alt" data-act="kpKey" data-v="back" aria-label="Delete">⌫</button>' : `<button class="key" data-act="kpKey" data-v="${k}">${k}</button>`).join('');
+  return `<div class="pin-entry"><div class="dots ${kp.err ? 'shake' : ''} ${kp.busy ? 'busy' : ''}" aria-hidden="true">${dots}</div></div><p class="pin-err" role="status">${esc(kp.err) || '&nbsp;'}</p><div class="keypad">${keys}</div>`;
+}
+const kpPaint = () => { const el = document.querySelector('#sheet-root .kp'); if (el) el.innerHTML = kpHtml(); };
+function kioskPinSheet() {
+  ui.kp = { pin: '', err: '', busy: false, len: kpLen() };
+  sheet(`<div class="sheet-h"><b>Parent PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted kp-note">Enter your PIN to add a task.</p><div class="kp">${kpHtml()}</div>`);
+}
+function kioskTaskSheet() { sheet('<div class="sheet-h"><b>New task</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>' + choreForm(null, 'kioskTask')); }
+function kioskDrop() { const k = ui.kioskParent; ui.kioskParent = null; ui.kp = null; if (k && k.token) apiCall('logout', { token: k.token }).catch(() => {}); }
+async function kpSubmit() {
+  const kp = ui.kp; if (!kp || kp.busy || !kp.pin) return;
+  kp.busy = true; kp.err = ''; kpPaint();
+  try {
+    if (!isReal()) {
+      if (kp.pin !== String(S.parentCode)) { const e = new Error('Oops, try again'); e.wrong = true; throw e; }
+      ui.kioskParent = { demo: true, name: (S.parents && S.parents[0] && S.parents[0].name) || 'Sergio' };
+    } else {
+      const res = await apiCall('resumeParent', { args: { rememberToken: rem.token, pin: kp.pin, deviceToken: dev && dev.deviceToken } });
+      ui.kioskParent = { token: res.token, name: res.name };
+    }
+    ui.kp = null; kioskTaskSheet();
+  } catch (e) {
+    if (isReal() && e.code === 'reauth') { clearRemember(); closeSheet(); toast(e.message, true); return; }
+    kp.busy = false; kp.pin = ''; kp.err = e.message || 'Oops, try again'; kpPaint();
+  }
 }
 // ---------- tours ----------
 const TOUR_KEY = 'piggy-bank-tour-v1';
@@ -1693,7 +1737,7 @@ function themeBlock() {
   const opt = (id, ic, label, sub) => `<button class="${p === id ? 'on' : ''}" data-act="setTheme" data-t="${id}">${ic} <b>${label}</b><div class="muted" style="margin:0">${sub}</div></button>`;
   return `<p class="l">Color theme</p><div class="theme-opts">${opt('light', '☀️', 'Light', 'Always use the sunny look')}${opt('dark', '🌙', 'Dark', 'Always use the nighttime look')}${opt('auto', '📱', 'Auto', 'Match this iPad or phone')}</div>`;
 }
-function kitchenRow() { return `<label class="switch kitchen-sw"><input type="checkbox" data-act="toggleKitchen" ${kitchenOn() ? 'checked' : ''}><span class="knob"></span><span class="sw-l">Shared family iPad: open the family board first</span></label><p class="fine">Kids tap their name and PIN to check off tasks, then the board comes back. It locks itself after 2 minutes. Parents are signed out after 3.</p>`; }
+function kitchenRow() { return `<label class="switch kitchen-sw"><input type="checkbox" data-act="toggleKitchen" ${kitchenOn() ? 'checked' : ''}><span class="knob"></span><span class="sw-l">Kiosk mode: this iPad opens the family kiosk first</span></label><p class="fine">Made for a shared iPad on its side. Kids tap Done and say who they are, no PIN needed. A parent still approves, and adds new tasks with their PIN.</p>`; }
 function deviceSettingsCard() {
   if (isReal()) {
     return `<section class="card"><div class="card-h"><b>This device</b></div>
@@ -1956,7 +2000,7 @@ function initRuleTabs() {
 
 // ---------- sheets ----------
 function sheet(html) { if (ui.tour) { ui.tour = null; try { tourListen(false); } catch (e) {} $('#tour-root').innerHTML = ''; } $('#sheet-root').innerHTML = `<div class="sheet-back" data-act="closeSheetBack"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; const i = $('#sheet-root input:not([type=radio])'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); }
-const closeSheet = () => { $('#sheet-root').innerHTML = ''; if (ui.dirty) { ui.dirty = false; setTimeout(render, 0); } setTimeout(maybeAutoTour, 700); };
+const closeSheet = () => { if (ui.kioskParent || ui.kp) kioskDrop(); $('#sheet-root').innerHTML = ''; if (ui.dirty) { ui.dirty = false; setTimeout(render, 0); } setTimeout(maybeAutoTour, 700); };
 const chips = (v) => `<div class="chips">${v.map(([l, c]) => `<button type="button" class="chip-btn" data-act="fill" data-v="${(c / 100).toFixed(2)}">${l}</button>`).join('')}</div>`;
 const amtField = (name, max) => `<div class="amt-in big"><span>$</span><input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0.00" required></div>${chips([['$1', 100], ['$5', 500], ['$10', 1000], ['All ' + fmt(max), max]].filter(x => x[1] > 0))}`;
 const SUMMARY_NAME = k => S.kids[k].name;
@@ -2171,7 +2215,15 @@ const forms = {
     if (often !== 'keep') args.schedule = { kind: often };
     const id = fd.get('id');
     if (id) await act('updateChore', { id: +id, ...args }); else await act('createChore', { ...args, notes: '', bucket: 'spend', dueTime: null });
-    closeSheet(); toast(id ? 'Task saved ✓' : 'Task added ✓');
+    closeSheet(); toast(id ? 'Task saved ✓' : 'Task added ✓'); if (ui.screen === 'board' && isReal()) await loadBoard();
+  },
+  async kioskTask(fd) {
+    const kp = ui.kioskParent; if (!kp) throw new Error('Enter the parent PIN first.');
+    const cents = E.parseCents(fd.get('amt')); if (cents === null || cents <= 0) throw new Error('Type a payout like 1 or 1.50');
+    const title = String(fd.get('title') || '').trim(), often = String(fd.get('often') || 'anytime');
+    const args = { title, cents, assignment: 'open', kids: [], schedule: { kind: often }, notes: '', bucket: 'spend', dueTime: null };
+    if (kp.demo) E.createChore(S, args, kp.name); else await apiCall('createChore', { token: kp.token, args, reqId: newReqId() });
+    closeSheet(); toast('Task added ✓'); if (isReal()) await loadBoard();
   },
   async choreNote(fd) { await act('rejectChore', { itemId: String(fd.get('item')), note: String(fd.get('note') || '').trim() }); closeSheet(); if (ui.screen === 'board') await loadBoard(); toast('Sent back to do again'); },
   async spendReq(fd) { const buy = fd.get('method') === 'buy'; const r = await act(buy ? 'withdrawBuy' : 'withdrawCash', { cents: amt(fd, 'amt'), what: String(fd.get('what') || '').trim() }); const rc = (r && r.receipt) || E.withdrawalReceipt(S, S.requests.find(x => x.id === (r && r.id)) || {}); closeSheet(); receiptSheet(rc, true); },
@@ -2363,8 +2415,36 @@ const A = {
   },
   openBoard() { if (!E.choresOn(S)) return; ui.screen = 'board'; ui.boardMode = !parentIn(); ui.board = null; ui.boardErr = ''; loadBoard(); scrollTo(0, 0); },
   closeBoard() { if (parentIn()) { ui.screen = 'parent'; ui.ptab = 'overview'; } else { ui.boardMode = false; ui.screen = 'home'; } scrollTo(0, 0); },
+  kioskAdd() {
+    if (parentIn()) { choreSheet(null); return true; }
+    if (isReal() && !remOk()) { sheet('<div class="sheet-h"><b>Parents only</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted">To add tasks from this iPad, a parent signs in once and picks a PIN. After that, the PIN is all it takes.</p><div class="actions"><button class="btn primary" data-act="kioskParentSignIn">Parent sign in</button><button class="btn" data-act="closeSheet">Not now</button></div>'); return true; }
+    kioskPinSheet(); return true;
+  },
+  kioskParentSignIn() { closeSheet(); A.parentLogin(); },
+  kpKey(el) {
+    const kp = ui.kp; if (!kp || kp.busy) return true; const v = el.dataset.v;
+    if (v === 'back') kp.pin = kp.pin.slice(0, -1); else if (v === 'ok') { kpSubmit(); return true; }
+    else if (/^[0-9]$/.test(v) && kp.pin.length < (kp.len || 6)) { kp.pin += v; kp.err = ''; if (kp.len && kp.pin.length === kp.len) { kpPaint(); kpSubmit(); return true; } }
+    kpPaint(); return true;
+  },
+  kioskDone(el) {
+    const i = kioskFind(el.dataset.i), b = boardData(); if (!i || !b) return true;
+    if (el.dataset.k) return A.kioskPick({ dataset: { i: i.id, k: el.dataset.k } });
+    kioskWhoSheet(i, b); return true;
+  },
+  async kioskPick(el) {
+    const i = kioskFind(el.dataset.i), k = ((boardData() || {}).kids || []).find(x => x.id === el.dataset.k);
+    try { await kioskCall('kioskDone', { itemId: el.dataset.i, kid: el.dataset.k }); closeSheet(); toast('Thanks' + (k ? ', ' + k.name : '') + '! A parent will check it ✓'); }
+    catch (e) { closeSheet(); handleErr(e); if (isReal()) await loadBoard(); else render(); }
+    return true;
+  },
+  async kioskUndo(el) {
+    try { await kioskCall('kioskUndo', { itemId: el.dataset.i }); toast('Put back. Anyone can do it now.'); }
+    catch (e) { handleErr(e); if (isReal()) await loadBoard(); else render(); }
+    return true;
+  },
   boardKid(el) { if (parentIn()) return true; ui.boardMode = true; A.pickKid(el); },
-  toggleKitchen(el) { try { localStorage.setItem(KITCHEN_KEY, el.checked ? '1' : '0'); } catch (e) {} toast(el.checked ? 'This iPad opens the family board first' : 'Back to the normal start screen'); },
+  toggleKitchen(el) { try { localStorage.setItem(KITCHEN_KEY, el.checked ? '1' : '0'); } catch (e) {} toast(el.checked ? 'This iPad opens the family kiosk first' : 'Back to the normal start screen'); },
   home() { if (isReal() && sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; ui.identities = null; setJSON(SESSION_KEY, null); S = profileState(profiles); refreshProfiles(); } if (isReal() && !dev.deviceToken) { ui.screen = 'welcome'; ui.parent = null; ui.pKid = null; return; } ui.parentPick = null; ui.charity = null; ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.pKid = null; ui.stmt = null; ui.pin = ''; ui.pinErr = ''; ui.tab = 'home'; ui.ptab = 'overview'; ui.more = {}; ui.projMode = 'save'; ui.weeklySave = null; ui.extraSave = 0; },
   pickKid(el) { ui.kid = el.dataset.k; ui.screen = 'pin'; ui.pin = ''; ui.pinErr = ''; },
   parentLogin() { ui.screen = isReal() ? (remOk() ? 'parentCode' : 'parentSignIn') : 'parentCode'; ui.pin = ''; ui.pinErr = ''; },
@@ -3042,7 +3122,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { if (e.target.matches && e.target.matches('input[data-gp-file]')) { const file = e.target.files && e.target.files[0]; if (!file) return; const f = document.getElementById('gp-form'); squarePhoto(file).then(ph => { gpPhoto(f, ph); gpPreview(f); }).catch(err => toast(err.message, true)); e.target.value = ''; return; } if (e.target.matches('input[data-act=featureToggle]')) { let r; try { r = A.featureToggle(e.target); } catch (err) { handleErr(err); render(); return; } r.then(() => { persist(); render(); }, err => { handleErr(err); persist(); render(); }); return; } if (e.target.matches('input[data-act=toggleKitchen]')) { A.toggleKitchen(e.target); render(); return; } if (e.target.matches('form[data-form=chore] input[name=assignment]')) { const f = e.target.form, o = e.target.value === 'open'; f.querySelector('.who-assigned').classList.toggle('hide', o); f.querySelector('.who-open').classList.toggle('hide', !o); return; } if (e.target.matches('form[data-form=chore] select[name=kind]')) { const f = e.target.form, k = e.target.value; f.querySelector('.kind-days').classList.toggle('hide', k !== 'days'); f.querySelector('.kind-once').classList.toggle('hide', k !== 'once'); return; } const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]'); if (rf) rf.dispatchEvent(new Event('input', { bubbles: true })); if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
 document.addEventListener('input', e => {
-  { const t = e.target; if (t && t.name === 'amt' && t.form && t.form.matches('form[data-form=chore]')) payChipsPaint(t.form); }
+  { const t = e.target; if (t && t.name === 'amt' && t.form && t.form.matches('form.chore-form')) payChipsPaint(t.form); }
   { const fe = e.target && e.target.closest && e.target.closest('form[data-form]'); const er = fe && fe.querySelector('.form-err'); if (er && er.textContent) er.textContent = ''; }
   if (e.target && e.target.id === 'gp-q') { gpGrid(document.getElementById('gp-form')); return; }
   if (e.target && e.target.closest && e.target.closest('#gp-form') && /^(name|amt)$/.test(e.target.name || '')) gpPreview(document.getElementById('gp-form'));
