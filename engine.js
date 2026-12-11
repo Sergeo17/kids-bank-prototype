@@ -476,12 +476,10 @@ export function seed(today) {
   ev[N]?.();
   // Demo chores (v16): a few for today so the family board is not empty.
   s.today = today;
-  createChore(s, { title: 'Make your bed', cents: 100, bucket: 'spend', kids: ['cora', 'amelia'], schedule: { kind: 'daily' }, dueTime: '08:30' }, 'Sergio');
-  createChore(s, { title: 'Feed the dog', notes: 'Scoop of food, fresh water', cents: 150, bucket: 'save', kids: ['cora'], schedule: { kind: 'daily' }, dueTime: '17:30' }, 'Ashley');
-  createChore(s, { title: 'Empty the dishwasher', cents: 200, bucket: 'spend', kids: ['amelia'], schedule: { kind: 'weekdays' } }, 'Ashley');
-  createChore(s, { title: 'Clean the front steps', assignment: 'open', schedule: { kind: 'weekly' } }, 'Sergio');
-  createChore(s, { title: 'Clean up after the dog', assignment: 'open', schedule: { kind: 'daily' } }, 'Ashley');
-  createChore(s, { title: 'Help rake the yard', cents: 500, bucket: 'give', kids: ['cora', 'amelia'], schedule: { kind: 'once' } }, 'Sergio');
+  createChore(s, { title: 'Take out the garbage', cents: 200, assignment: 'open', schedule: { kind: 'weekly' } }, 'Sergio');
+  createChore(s, { title: 'Clean up after the dog', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, 'Ashley');
+  createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Ashley');
+  createChore(s, { title: 'Make your bed', cents: 50, kids: ['cora'], schedule: { kind: 'daily' } }, 'Sergio');
   s.settings.choresOn = false; s.settings.giftsOn = false;
   return s;
 }
@@ -868,35 +866,30 @@ const OLD_CHARITY = { park: 'national-park-foundation', animals: 'best-friends',
 // claim locks it, other kids can join (do it together). A kid checks it off (todo -> pending); a parent
 // approves (pending -> approved: one ledger deposit per kid) or says "not quite".
 export const CHORE_BUCKETS = ['spend', 'save', 'give'];
-export const CHORE_KINDS = ['once', 'daily', 'weekdays', 'days', 'weekly'];
+export const CHORE_KINDS = ['once', 'daily', 'weekdays', 'days', 'weekly', 'anytime'];
+/** The three plain choices the v18 chore form offers (older kinds keep working for chores made before). */
+export const CHORE_SIMPLE_KINDS = ['anytime', 'weekly', 'daily'];
 export const CHORE_ASSIGNMENTS = ['assigned', 'open'];
 export const CHORE_DEFAULT_CENTS = 100;
 export const CHORE_LIMITS = { maxCents: 50000, maxActive: 40, titleMax: 60, notesMax: 300, noteMax: 140 };
 /** Quick-add ideas for the parent form. `kind` is a suggested schedule (the parent can change anything). */
 export const CHORE_SUGGESTIONS = [
-  { title: 'Clean the front steps', kind: 'weekly' },
-  { title: 'Clean up after the dog', kind: 'daily' },
-  { title: 'Take out the trash and recycling', kind: 'weekly' },
-  { title: 'Water the plants', kind: 'days', days: [1, 4] },
-  { title: 'Wipe the kitchen table', kind: 'daily' },
-  { title: 'Sweep the kitchen floor', kind: 'daily' },
-  { title: 'Bring in the mail', kind: 'weekdays' },
-  { title: 'Wash the car', kind: 'weekly' },
-  { title: 'Fold and put away laundry', kind: 'weekly' },
-  { title: 'Tidy the playroom', kind: 'daily' },
-  { title: 'Pull weeds in the yard', kind: 'once' },
+  { title: 'Take out the garbage', kind: 'weekly' },
+  { title: 'Clean up after the dog', kind: 'anytime' },
+  { title: 'Do the dishes', kind: 'anytime' },
+  { title: 'Make your bed', kind: 'daily' },
 ];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const YMD = /^(\d{4})-(\d{2})-(\d{2})$/;
 export const choreItemId = (choreId, kid, day) => 'c' + choreId + '-' + kid + '-' + day;
 export const choreWeekStart = d => d - dow(d); // weeks run Sunday to Saturday
-export const choreScheduledOn = (c, day) => c.kind === 'daily' ? true : c.kind === 'weekdays' ? dow(day) >= 1 && dow(day) <= 5 : c.kind === 'days' ? (c.days || []).includes(dow(day)) : c.kind === 'weekly' ? dow(day) === 0 : c.kind === 'once' ? day === c.onceDay : false;
+export const choreScheduledOn = (c, day) => c.kind === 'daily' || c.kind === 'anytime' ? true : c.kind === 'weekdays' ? dow(day) >= 1 && dow(day) <= 5 : c.kind === 'days' ? (c.days || []).includes(dow(day)) : c.kind === 'weekly' ? dow(day) === 0 : c.kind === 'once' ? day === c.onceDay : false;
 export const ymdOfDay = d => { const o = toYMD(d); return o.y + '-' + String(o.m).padStart(2, '0') + '-' + String(o.d).padStart(2, '0'); };
 export const choreNextDay = (c, from) => { if (c.status !== 'active') return null; if (c.kind === 'once') return c.onceDay >= from ? c.onceDay : null; for (let d = Math.max(from, c.startDay || from), n = 0; n < 8; d++, n++) if (choreScheduledOn(c, d)) return d; return null; };
 /** The day an item for the period containing `today` is keyed on (null = nothing to offer today). */
-const choreItemDay = (c, today) => c.kind === 'once' ? (today >= c.onceDay ? c.onceDay : null) : today < (c.startDay || 0) ? null : c.kind === 'weekly' ? choreWeekStart(today) : choreScheduledOn(c, today) ? today : null;
-/** An unfinished item is stale once its period is over (a week for weekly chores, a day otherwise). Once-chores never go stale. */
-const choreItemStale = (c, it, today) => c && c.kind === 'once' ? false : c && c.kind === 'weekly' ? it.day + 6 < today : it.day < today;
+const choreItemDay = (c, today) => c.kind === 'anytime' ? (today < (c.startDay || 0) ? null : today) : c.kind === 'once' ? (today >= c.onceDay ? c.onceDay : null) : today < (c.startDay || 0) ? null : c.kind === 'weekly' ? choreWeekStart(today) : choreScheduledOn(c, today) ? today : null;
+/** An unfinished item is stale once its period is over (a week for weekly chores, a day otherwise). Once- and anytime chores never go stale. */
+const choreItemStale = (c, it, today) => c && (c.kind === 'once' || c.kind === 'anytime') ? false : c && c.kind === 'weekly' ? it.day + 6 < today : it.day < today;
 function cleanChore(s, a, base) {
   const o = { ...(base || {}) };
   if (!base || a.title !== undefined) { const v = String(a.title ?? '').trim(); if (!v) err('Give the chore a name.'); if (v.length > CHORE_LIMITS.titleMax) err('Use a shorter chore name (' + CHORE_LIMITS.titleMax + ' letters or fewer).'); o.title = v; }
@@ -914,7 +907,7 @@ function cleanChore(s, a, base) {
   if (!base || a.dueTime !== undefined) { const v = a.dueTime == null || a.dueTime === '' ? null : String(a.dueTime); if (v !== null && !HHMM.test(v)) err('Due time should look like 17:30.'); o.dueTime = v; }
   if (!base || a.schedule !== undefined) {
     const sc = a.schedule || { kind: 'once' }; const kind = sc.kind === undefined ? 'once' : sc.kind;
-    if (!CHORE_KINDS.includes(kind)) err('Pick once, every day, weekdays, chosen days, or weekly.');
+    if (!CHORE_KINDS.includes(kind)) err('Pick Anytime, Once a week or Once a day.');
     o.kind = kind; o.days = []; o.onceDay = null;
     if (kind === 'days') { const d = Array.isArray(sc.days) ? [...new Set(sc.days)] : []; if (!d.length || d.some(x => !Number.isInteger(x) || x < 0 || x > 6)) err('Pick at least one day of the week.'); o.days = d.sort((x, y) => x - y); }
     if (kind === 'once') {
@@ -942,7 +935,7 @@ export function updateChore(s, choreId, a) {
   for (const it of s.choreItems) {
     if (it.choreId !== c.id || it.status !== 'todo') continue;
     if (!!it.open !== open || (!open && !c.kids.includes(it.kid)) || (c.kind === 'once' ? it.day !== c.onceDay : !choreScheduledOn(c, it.day))) { it.status = 'cancelled'; continue; }
-    Object.assign(it, { title: c.title, notes: c.notes, cents: c.cents, bucket: c.bucket, dueTime: c.dueTime });
+    Object.assign(it, { kind: c.kind, title: c.title, notes: c.notes, cents: c.cents, bucket: c.bucket, dueTime: c.dueTime });
   }
   spawnChores(s); return c;
 }
@@ -955,12 +948,24 @@ export function spawnChores(s) {
   if (!choresOn(s)) return; // chores are off: nothing is generated, existing chores are kept untouched
   s.chores = s.chores || []; s.choreItems = s.choreItems || [];
   const have = new Set(s.choreItems.map(i => i.id)), byId = {}; for (const c of s.chores) byId[c.id] = c;
-  // Stale unfinished items: an assigned one is MISSED; an open one just goes away quietly (nobody was expected to do it).
-  for (const it of s.choreItems) if (it.status === 'todo' && (byId[it.choreId] ? choreItemStale(byId[it.choreId], it, s.today) : it.day < s.today)) it.status = it.open ? 'cancelled' : 'missed';
+  // Stale unfinished items just go away quietly when their day/week is over (v18: chores are never marked "missed").
+  for (const it of s.choreItems) if (it.status === 'todo' && (byId[it.choreId] ? choreItemStale(byId[it.choreId], it, s.today) : it.day < s.today)) it.status = 'cancelled';
   for (const c of s.chores) {
     if (c.status !== 'active') continue;
     const day = choreItemDay(c, s.today); if (day === null) continue;
-    const mk = (iid, kid, extra) => ({ id: iid, choreId: c.id, kid, day, title: c.title, notes: c.notes, cents: c.cents, bucket: c.bucket, dueTime: c.dueTime, status: 'todo', rejects: 0, ...extra });
+    const mk = (iid, kid, extra) => ({ id: iid, choreId: c.id, kind: c.kind, kid, day, title: c.title, notes: c.notes, cents: c.cents, bucket: c.bucket, dueTime: c.dueTime, status: 'todo', rejects: 0, ...extra });
+    if (c.kind === 'anytime') {
+      // Anytime: always ONE item on offer (per kid, or one for the family when open). Once it is done and paid, a fresh one
+      // opens so they can help again; while one waits for a parent, no second copy is offered.
+      const keys = c.assignment === 'open' ? [''] : c.kids.filter(k => s.kids[k]);
+      for (const kid of keys) {
+        const live = s.choreItems.some(i => i.choreId === c.id && (i.status === 'todo' || i.status === 'pending') && (kid ? !i.open && i.kid === kid : !!i.open));
+        if (live) continue;
+        let n = 1, iid; do { iid = 'c' + c.id + '-' + (kid || 'open') + '-' + day + '-a' + n++; } while (have.has(iid));
+        have.add(iid); s.choreItems.push(kid ? mk(iid, kid) : mk(iid, '', { open: true, claimers: [], together: false }));
+      }
+      continue;
+    }
     if (c.assignment === 'open') {
       const iid = 'c' + c.id + '-open-' + day; if (have.has(iid)) continue;
       have.add(iid); s.choreItems.push(mk(iid, '', { open: true, claimers: [], together: false })); continue;
@@ -1020,8 +1025,14 @@ export function releaseChore(s, itemId, by) {
 export function completeChore(s, itemId, kid) {
   needChores(s);
   const it = choreItem(s, itemId);
-  if (it.open && !(it.claimers || []).length) err('Tap “I’ll do it” first.');
-  if (kid !== undefined && !isMember(it, kid)) err('That chore is not yours.');
+  if (it.open && !(it.claimers || []).length) {
+    // v18 one-tap: an open ("either kid") chore needs no claim step. The kid who taps Done gets it.
+    if (kid === undefined || kid === null || kid === '') err('Pick who did it.');
+    if (!s.kids[kid]) err('Unknown kid.');
+    if (it.status !== 'todo') err(it.status === 'approved' ? 'This one is already done and paid.' : 'This chore is not open any more.');
+    it.claimers = [kid]; it.kid = kid; it.together = false;
+  }
+  if (kid !== undefined && !isMember(it, kid)) err(it.open ? kidName(s, (it.claimers || [])[0]) + ' already did this one.' : 'That chore is not yours.');
   if (it.status === 'pending') return it; // double tap is fine
   if (it.status === 'approved') err('This one is already paid.'); if (it.status !== 'todo') err('This chore is not open any more.');
   if (it.day > s.today) err('That chore is not due yet.');
@@ -1031,7 +1042,9 @@ export function uncompleteChore(s, itemId, kid) {
   needChores(s);
   const it = choreItem(s, itemId); if (kid !== undefined && !isMember(it, kid)) err('That chore is not yours.');
   if (it.status !== 'pending') err('Only a chore waiting for a parent can be unchecked.');
-  it.status = 'todo'; delete it.doneDay; return it;
+  it.status = 'todo'; delete it.doneDay;
+  if (it.open && (it.claimers || []).length <= 1) { it.claimers = []; it.kid = ''; it.together = false; } // undo puts an either-kid chore back for anyone
+  return it;
 }
 export function approveChore(s, itemId, by, cents) {
   needChores(s);
@@ -1055,6 +1068,7 @@ export function approveChore(s, itemId, by, cents) {
   });
   it.status = 'approved'; it.decidedBy = by; it.decidedDay = s.today; it.txId = txs[0] ? txs[0].id : undefined;
   it.paid = members.map((kid, i) => ({ kid, cents: p.shares[i] })); it.paidTotal = p.total; it.bonusCents = p.bonusCents;
+  spawnChores(s); // an anytime chore is on offer again right away
   return { item: it, tx: txs[0], txs };
 }
 export function rejectChore(s, itemId, by, note = '') {

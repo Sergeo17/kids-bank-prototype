@@ -230,7 +230,7 @@ console.log('chart/projection tests passed');
   // spawning again the same day never duplicates or re-opens
   E.spawnChores(s); E.spawnChores(s); assert.equal(s.choreItems.length, 2); assert.equal(it.status, 'approved');
   // next day: new item, yesterday's open one for amelia is missed (recurring)
-  E.advanceDay(s); assert.equal(s.choreItems.length, 4); assert.equal(s.choreItems.find(i => i.kid === "amelia" && i.day === s.today - 1).status, "missed");
+  E.advanceDay(s); assert.equal(s.choreItems.length, 4); assert.equal(s.choreItems.find(i => i.kid === "amelia" && i.day === s.today - 1).status, "cancelled"); // never "missed" (v18)
   // weekdays + chosen days + once with carry-over
   const w = E.createChore(s, { title: 'Dishes', cents: 200, kids: ['amelia'], bucket: 'save', schedule: { kind: 'weekdays' } }, by);
   assert.equal(E.choreScheduledOn(w, E.fromYMD(2026, 12, 12)), false); assert.equal(E.choreScheduledOn(w, E.fromYMD(2026, 12, 11)), true);
@@ -246,6 +246,48 @@ console.log('chart/projection tests passed');
   const board = E.choreBoard(s, {}); assert.equal(board.kids.length, 2); assert.equal(board.kids[0].totals, undefined); assert.equal(board.showTotals, false); // the board never carries balances
   assert.throws(() => E.updateChore(s, w.id, { cents: 5 }), /retired/);
   console.log('chore tests passed');
+}
+{ // v18 simple chores: anytime / weekly / daily, either-kid one-tap Done, undo, never missed
+  const s = on(E.seed(E.fromYMD(2026, 12, 8))), by = 'Sergio'; // Tuesday
+  s.chores = []; s.choreItems = [];
+  assert.deepEqual(E.CHORE_SIMPLE_KINDS, ['anytime', 'weekly', 'daily']);
+  assert.ok(E.CHORE_SUGGESTIONS.every(x => E.CHORE_SIMPLE_KINDS.includes(x.kind)));
+  const dog = E.createChore(s, { title: 'Clean up after the dog', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, by);
+  const trash = E.createChore(s, { title: 'Take out the garbage', cents: 200, assignment: 'open', schedule: { kind: 'weekly' } }, by);
+  const bed = E.createChore(s, { title: 'Make your bed', cents: 50, kids: ['cora'], schedule: { kind: 'daily' } }, by);
+  assert.equal(dog.bucket, 'spend'); assert.equal(dog.kind, 'anytime');
+  const of = c => s.choreItems.filter(i => i.choreId === c.id);
+  const live = c => of(c).filter(i => i.status === 'todo' || i.status === 'pending');
+  assert.equal(of(dog).length, 1); assert.equal(of(dog)[0].kind, 'anytime'); assert.equal(of(trash)[0].day, E.choreWeekStart(s.today));
+  // one tap: no claim step for an either-kid chore
+  const d1 = of(dog)[0]; E.completeChore(s, d1.id, 'amelia'); assert.equal(d1.status, 'pending'); assert.deepEqual(d1.claimers, ['amelia']);
+  assert.throws(() => E.completeChore(s, d1.id, 'cora'), /Amelia already did this one/);
+  E.spawnChores(s); assert.equal(live(dog).length, 1, 'no second copy while one waits for a parent');
+  // undo puts it back for either kid
+  E.uncompleteChore(s, d1.id, 'amelia'); assert.equal(d1.status, 'todo'); assert.deepEqual(d1.claimers, []); assert.equal(d1.kid, '');
+  E.completeChore(s, d1.id, 'cora'); const r = E.approveChore(s, d1.id, by, 100); assert.equal(r.tx.kid, 'cora'); assert.equal(r.tx.bucket, 'spend');
+  assert.equal(E.balance(s, 'cora', 'spend') >= 100, true);
+  const fresh = live(dog); assert.equal(fresh.length, 1, 'anytime chore is on offer again after it is paid'); assert.notEqual(fresh[0].id, d1.id); assert.equal(fresh[0].status, 'todo');
+  E.completeChore(s, fresh[0].id, 'cora'); E.approveChore(s, fresh[0].id, by); assert.equal(of(dog).filter(i => i.status === 'approved').length, 2, 'same day, paid twice: two separate items');
+  // weekly: one item all week, paid once, fresh next week, never missed
+  const t1 = of(trash)[0]; E.completeChore(s, t1.id, 'amelia'); E.approveChore(s, t1.id, by);
+  for (let i = 0; i < 4; i++) E.advanceDay(s); // Sat
+  assert.equal(of(trash).length, 1, 'still the same week'); assert.equal(t1.status, 'approved');
+  E.advanceDay(s); // Sunday: new week
+  assert.equal(of(trash).length, 2); assert.equal(live(trash)[0].day, s.today);
+  for (let i = 0; i < 7; i++) E.advanceDay(s); // nobody did it this week
+  assert.equal(s.choreItems.some(i => i.status === 'missed'), false, 'nothing is ever marked missed');
+  assert.equal(live(trash).length, 1); assert.equal(live(bed).length, 1); assert.equal(live(dog).length, 1);
+  // anytime todo never goes stale (it just waits)
+  assert.equal(live(dog)[0].day < s.today, true);
+  // edit: price, cadence, who; remove
+  E.updateChore(s, dog.id, { cents: 125, title: 'Dog duty' }); assert.equal(live(dog)[0].cents, 125); assert.equal(live(dog)[0].title, 'Dog duty');
+  E.updateChore(s, dog.id, { schedule: { kind: 'daily' } }); assert.equal(live(dog).length, 1); assert.equal(live(dog)[0].day, s.today);
+  E.updateChore(s, bed.id, { assignment: 'open' }); assert.equal(live(bed).length, 1); assert.equal(live(bed)[0].open, true);
+  E.updateChore(s, bed.id, { kids: ['amelia'], assignment: 'assigned' }); assert.equal(live(bed)[0].kid, 'amelia');
+  E.retireChore(s, trash.id); assert.equal(live(trash).length, 0);
+  assert.throws(() => E.createChore(s, { title: 'x', assignment: 'open', schedule: { kind: 'hourly' } }, by), /Anytime, Once a week or Once a day/);
+  console.log('simple chore tests passed');
 }
 { // v18 cash withdrawals + default chore payout
   const s = NS(E.fromYMD(2026, 12, 5)); E.deposit(s, { kid: 'cora', bucket: 'spend', type: 'gift', cents: 2000, by: 'x' }); E.deposit(s, { kid: 'cora', bucket: 'save', type: 'gift', cents: 3000, by: 'x' });

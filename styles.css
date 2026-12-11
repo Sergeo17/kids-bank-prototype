@@ -808,3 +808,17 @@ body:has(.shell.kid) .sync-err{display:none!important}
 
 /* goal price field: same dollar input as the rest of the app, no browser spinner */
 .amt-in input::-webkit-inner-spin-button,.amt-in input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.amt-in input{appearance:textfield;-moz-appearance:textfield}
+
+/* ---- v18: simple chores (one Chores card, one Done button, 4-field form) ---- */
+.chores-card .chore{gap:10px;padding:11px 0}
+.chore-pay{flex:none;font-weight:800;font-size:.95rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.chore-done{flex:none;min-width:68px}
+.chore-wait{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;text-align:right}
+.chore-wait .link{font-size:.8rem;padding:2px 0}
+.chores-card .chore.approved .chore-m b{text-decoration:none;opacity:.75}
+.chores-card .chore.pending .chore-m b{opacity:.85}
+.chore-form .seg.often,.chore-form .seg.who{display:flex;flex-wrap:wrap;gap:8px}
+.chore-form .seg.often label,.chore-form .seg.who label{flex:1 1 0;min-width:0}
+.chore-form .seg.often span,.chore-form .seg.who span{padding:11px 6px;font-size:.92rem;overflow:hidden;text-overflow:ellipsis}
+.chore-form .sugg{margin:8px 0 2px}
+
