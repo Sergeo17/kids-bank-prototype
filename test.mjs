@@ -358,3 +358,16 @@ const t = E.newState(E.fromYMD(2026, 12, 10)); t.goals.push({ id: 50, kid: 'cora
 assert.deepEqual(E.goalsFor(t, 'cora').map(g => g.name), ['old1', 'old2']);
 console.log('goal waterfall tests passed');
 }
+
+{ // v18 kid Earn tab: chores live in their own bottom tab; Kid Home stays focused on savings
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const home = app.slice(app.indexOf('function kidHome(k) {'), app.indexOf('\nfunction ', app.indexOf('function kidHome(k) {') + 10));
+  assert.ok(!home.includes('kidChoresCard') && !home.includes('chores-card'), 'Kid Home has no chores card');
+  assert.match(app, /\['chores', '🧹', 'Earn'\]/, 'kid tab labelled Earn');
+  assert.match(app, /if \(!E\.choresOn\(S\)\) tabs\.splice\(tabs\.findIndex\(t => t\[0\] === 'chores'\), 1\);/, 'Earn tab only when chores are on');
+  assert.match(app, /chores: kidChores/, 'Earn tab renders the kid chores screen');
+  assert.match(app, /No chores right now/, 'empty state');
+  console.log('kid Earn tab tests passed');
+}
+

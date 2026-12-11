@@ -549,10 +549,11 @@ function viewScan() {
   </main>`;
 }
 function kidTabs(k) {
-  const tabs = [['home', '🏠', 'Home'], ['spend', '💸', 'Spend'], ['save', '🌱', 'Save'], ['give', '💛', 'Give'], ['grow', '📈', 'Grow'], ['stmts', '📄', 'Stmt']];
+  const tabs = [['home', '🏠', 'Home'], ['spend', '💸', 'Spend'], ['save', '🌱', 'Save'], ['give', '💛', 'Give'], ['grow', '📈', 'Grow'], ['chores', '🧹', 'Earn'], ['stmts', '📄', 'Stmt']]; // Earn = the kid's chores tab, after the money tabs
   const waiting = E.waitingMoves(S, k.id).filter(m => E.moveReady(S, m)).length;
   if (S.settings.giveOn === false) tabs.splice(3, 1);
-  return `<nav class="tabs">${tabs.map(([id, ic, l]) => `<button class="${ui.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}"><span>${ic}</span>${l}${id === 'save' && waiting ? '<em class="badge">!</em>' : ''}</button>`).join('')}</nav>`;
+  if (!E.choresOn(S)) tabs.splice(tabs.findIndex(t => t[0] === 'chores'), 1);
+  return `<nav class="tabs${tabs.length >= 7 ? ' many' : ''}">${tabs.map(([id, ic, l]) => `<button class="${ui.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}"><span>${ic}</span>${l}${id === 'save' && waiting ? '<em class="badge">!</em>' : ''}</button>`).join('')}</nav>`;
 }
 /** Easy-to-guess PINs a kid can't pick for themselves (the server checks the same rules). */
 function weakPinClient(p) {
@@ -719,7 +720,6 @@ function kidHome(k) {
    <div class="split"><button class="round" data-act="split" data-d="-10" aria-label="Less to Save">−</button><div class="split-bar"><i style="width:${k.savePct}%"></i></div><button class="round" data-act="split" data-d="10" aria-label="More to Save">+</button></div>`;
   return `${peek ? '' : note}
   <section class="total" data-tour="k-total"><small>${peek ? esc(k.name) + "'s money" : 'All my money'}</small><div class="big">${fmt(sp + sv)}</div>${earned ? `<p class="quiet">includes ${fmt(earned)} interest</p>` : ''}</section>
-  ${E.choresOn(S) ? kidChoresCard(k, peek) : ''}
   <button class="bucket save wide" data-act="tab" data-t="save" data-tour="k-save"><span class="b-ic">🌱</span><span class="b-copy"><small>Save</small><em>for later</em></span><div class="num">${fmt(sv)}</div></button>
   <div class="grid2">
    <button class="bucket spend" data-act="tab" data-t="spend" data-tour="k-spend"><span class="b-ic">💸</span><small>Spend</small><div class="num">${fmt(sp)}</div><em>for things I want now</em></button>
@@ -1214,7 +1214,6 @@ function kidChoresCard(k, peek) {
   const items = kidChoreItems(k.id);
   // An anytime chore that is on offer again shows a small "Paid today" note when this kid already did it today.
   const paidToday = choreItems().filter(i => i.status === 'approved' && choreKindOf(i) === 'anytime' && i.decidedDay === S.today && memberIds(i).includes(k.id));
-  if (!items.length) return '';
   const rank = { todo: 0, pending: 1, approved: 2 };
   const rows = items.slice().sort((a, b) => (rank[a.status] - rank[b.status]) || (a.title < b.title ? -1 : 1)).map(i => {
     const hint = OFTEN_HINT[choreKindOf(i)] || '';
@@ -1227,7 +1226,14 @@ function kidChoresCard(k, peek) {
     else right = '<span class="chore-pay">' + fmt(i.cents) + '</span>' + (peek ? '' : '<button class="btn primary small chore-done" data-act="choreDone" data-i="' + esc(i.id) + '" aria-label="Done: ' + esc(i.title) + '">Done</button>');
     return '<li class="chore ' + i.status + '"><div class="chore-m"><b>' + esc(i.title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + note + '</div>' + right + '</li>';
   }).join('');
-  return '<section class="card chores-card" data-tour="k-chores"><div class="card-h"><b>Chores</b></div><ul class="chore-list">' + rows + '</ul></section>';
+  return '<section class="card chores-card" data-tour="k-chores"><div class="card-h"><b>' + (peek ? esc(k.name) + "'s chores" : 'Chores') + '</b></div>' + (rows ? '<ul class="chore-list">' + rows + '</ul>' : '<p class="muted">' + (peek ? 'No chores set up yet.' : 'No chores right now. Check back later!') + '</p>') + '</section>';
+}
+/** Kid Earn tab (v18): the dedicated chores screen; Kid Home stays focused on saving. */
+function kidChores(k) {
+  const peek = parentPeek();
+  const paidToday = choreItems().filter(i => i.status === 'approved' && choreKindOf(i) === 'anytime' && i.decidedDay === S.today && memberIds(i).includes(k.id));
+  const earned = paidToday.reduce((a, i) => a + paidOf(i, k.id), 0);
+  return kidChoresCard(k, peek) + (earned ? '<p class="quiet center chore-earned">Earned from chores today: ' + fmt(earned) + ' ✓</p>' : '');
 }
 function choreApproveRows(kidId) {
   return choreItems().filter(i => i.status === 'pending' && (!kidId || memberIds(i).includes(kidId))).sort((a, b) => (a.doneDay || 0) - (b.doneDay || 0)).map(i => {
@@ -1347,7 +1353,7 @@ const KID_STEPS = [
   { sel: '[data-tour=k-lockup]', tab: 'save', title: 'The Save wait ⏳', text: "Taking money out of Save means waiting a few days first. That helps you think: do I really want it? Then you choose.", when: () => S.settings.lockupOn !== false && S.settings.coolingDays > 0 },
   { sel: '[data-tour=k-give]', tab: 'home', title: '💛 Give', text: "Give is for helping others. You can give to a charity you care about.", when: () => S.settings.giveOn !== false },
   { sel: '[data-tour=k-charities]', tab: 'give', title: 'Pick a place to give', get text() { return "Tap a card to learn what they do. " + kidWhoCap() + " says yes and sends your gift. Then you'll see “Your gift was delivered 💛”."; }, when: () => S.settings.giveOn !== false },
-  { sel: '[data-tour=k-chores]', tab: 'home', title: 'Chores', text: "Did a chore? Tap Done. A parent checks it, and you get paid!", when: () => E.choresOn(S) && kidChoreItems(ui.kid).length > 0 },
+  { sel: '[data-act=tab][data-t=chores]', tab: 'home', title: '🧹 Earn', text: "Chores live in the Earn tab at the bottom. Did a chore? Tap Done. A parent checks it, and you get paid!", when: () => E.choresOn(S) && kidChoreItems(ui.kid).length > 0 },
   { sel: '[data-tour=k-allow]', tab: 'home', title: '💵 Allowance', text: "Your allowance shows up every week. You choose how much goes to Save and how much to Spend." },
   { tab: 'home', title: "That's it! 🎉", text: "Tap the ❓ at the top any time to see this again." },
 ];
@@ -3006,7 +3012,7 @@ function render() {
   if (!isReal() && S.chores) E.spawnChores(S);
   const app = $('#app'); const scr = ui.screen; let html;
   if (scr === 'welcome') html = viewWelcome(); else if (scr === 'home') html = viewHome(); else if (scr === 'pin') html = viewPin(); else if (scr === 'parentCode') html = viewParentCode(); else if (scr === 'parentWho') html = viewParentWho(); else if (scr === 'pair') html = viewPair(); else if (scr === 'scan') html = viewScan(); else if (scr === 'setup') html = viewSetup(); else if (scr === 'parentSignIn') html = viewParentSignIn();
-  else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[ui.tab](k)); }
+  else if (scr === 'kid') { const k = S.kids[ui.kid]; html = kidShell(ui.tab === 'give' && ui.charity ? kidCharityDetail(k) : (ui.tab === 'chores' && !E.choresOn(S) ? (ui.tab = 'home') : 0, 0) || { home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, chores: kidChores, stmts: kidStmts }[ui.tab](k)); }
   else if (scr === 'board') html = boardView();
   else if (scr === 'admin') html = X.adminView();
   else if (ui.ptab === 'settings') html = parentShell(pSettings());
