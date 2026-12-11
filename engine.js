@@ -332,6 +332,18 @@ export function setKidEmoji(s, kid, emoji) {
   s.kids[kid].emoji = emoji;
 }
 export const allowanceSplit = (s, kid) => { const a = allowanceFor(s, kid); const save = roundDiv(a * s.kids[kid].savePct, 100); return { save, spend: a - save }; };
+/** First day of the current allowance "week": the most recent allowance day (today counts), starting at the beginning of that day. Sunday when not configured. */
+export const allowanceWeekStart = s => { const a = s.settings && Number.isInteger(s.settings.allowanceDow) ? s.settings.allowanceDow : 0; return s.today - ((dow(s.today) - a + 7) % 7); };
+/** What a kid has earned from PAID tasks since the allowance week started (their share, team bonus included), and what is still waiting for a parent. */
+export function earnedThisWeek(s, kid) {
+  const from = allowanceWeekStart(s); let cents = 0, waiting = 0;
+  for (const i of (s.choreItems || [])) {
+    if (!choreMembers(i).includes(kid)) continue;
+    if (i.status === 'approved') { const d = i.decidedDay ?? i.day; if (d >= from) cents += paidTo(i, kid); }
+    else if (i.status === 'pending') { const m = choreMembers(i).filter(Boolean); waiting += chorePayout(s, i.cents, Math.max(1, m.length)).shares[m.indexOf(kid)] || 0; }
+  }
+  return { cents, waiting, from };
+}
 export const nextAllowanceDay = s => { let d = s.today + 1; while (dow(d) !== s.settings.allowanceDow) d++; return d; };
 
 export const SETTING_LIMITS = { allowanceCents: [0, 50000], allowanceDow: [0, 6], allowanceHour: [0, 23], spendAprBps: [0, 3000], saveTeaserBps: [0, 2000], saveAfterBps: [0, 2000], teaserCapCents: [0, 10000000], coolingDays: [0, 90], matchBps: [0, 50000], matchCapCents: [0, 1000000], teamBonusPct: [0, 100], choreDefaultCents: [1, 50000] };
@@ -1121,7 +1133,7 @@ const paidTo = (i, kid) => i.paid ? ((i.paid.find(p => p.kid === kid) || {}).cen
  */
 export function choreBoard(s) {
   spawnChores(s);
-  const wk = choreWeekStart(s.today), bonusOn = s.settings.teamBonusOn !== false;
+  const wk = choreWeekStart(s.today), awk = allowanceWeekStart(s), bonusOn = s.settings.teamBonusOn !== false;
   const pct = bonusOn ? (Number.isInteger(s.settings.teamBonusPct) ? s.settings.teamBonusPct : 50) : 0;
   const all = s.choreItems || [];
   const items = all.filter(i => OPEN_CHORE(i) || i.day === s.today || (i.status === 'approved' && i.decidedDay === s.today));
@@ -1134,7 +1146,7 @@ export function choreBoard(s) {
     const k = s.kids[kid], mine = mineOf(kid);
     return { id: kid, name: k.name, emoji: k.emoji, color: k.color, chores: mine,
       counts: { todo: mine.filter(i => i.status === 'todo').length, pending: mine.filter(i => i.status === 'pending').length, done: mine.filter(i => i.status === 'approved').length, total: mine.filter(i => i.status !== 'skipped' && i.status !== 'cancelled').length },
-      earnedTodayCents: earned(kid, s.today), earnedWeekCents: earned(kid, wk) };
+      earnedTodayCents: earned(kid, s.today), earnedWeekCents: earned(kid, wk), earnedAllowWeekCents: earned(kid, awk) };
   });
   const openChores = items.filter(i => i.open && i.status !== 'skipped' && i.status !== 'cancelled').sort(byTitle).map(dec);
   const upForGrabs = openChores.filter(i => i.status === 'todo' && !i.claimers.length);

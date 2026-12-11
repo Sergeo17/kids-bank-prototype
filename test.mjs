@@ -437,7 +437,7 @@ console.log('goal waterfall tests passed');
 { // v18 kiosk "We both did it": quiet button, together completion, undo frees it, bonus is parent-only
   const fs = await import('node:fs');
   const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
-  const who = app.slice(app.indexOf('function kioskWhoSheet('), app.indexOf('// Parent PIN confirm'));
+  const who = app.slice(app.indexOf('function kioskWhoSheet('), app.indexOf('// ---------- v18: Undo is tucked away'));
   assert.match(who, /We both did it/); assert.match(who, /We all did it/); assert.match(who, /data-act="kioskPickBoth"/);
   assert.doesNotMatch(who.replace(/\/\/[^\n]*/g, ''), /bonus/i, 'the picker never mentions a bonus');
   const view = app.slice(app.indexOf('const KIOSK_STATE'), app.indexOf('// ---------- tours'));
@@ -469,20 +469,14 @@ console.log('goal waterfall tests passed');
   assert.doesNotMatch(card, /approveBtns|choreApprove|choreNo|parentIn|can \?/, 'kiosk cards never render approval controls');
   assert.match(card, /i\.status === 'pending'\) right = .*Waiting for a parent/, 'pending kiosk card: Waiting for a parent'); assert.match(card, /kioskTaskEdit/, 'pending kiosk card opens the edit panel');
   assert.doesNotMatch(view, /approveBtns|choreApprove|choreNo|data-act="home"|parentLogin/, 'kiosk header has no approval or ungated parent exit');
-  assert.doesNotMatch(view, /can \?[^:]*closeBoard/, 'parent-opened Back never uses the ungated closeBoard');
-  assert.match(view, /can \? '<button class="pill" data-act="kioskExit">/, 'parent-opened Back is PIN-gated');
+  assert.match(view, /data-act="closeBoard">‹ Back/, 'kiosk Back goes to the family login screen (no PIN)');
   assert.match(view, /data-act="kioskParents">Parents/, 'Parents button is always shown');
   const add = app.slice(app.indexOf('  kioskAdd() {'), app.indexOf('  kioskParentSignIn()'));
   assert.doesNotMatch(add, /parentIn\(\)/, '+ Add task never skips the PIN because a parent is signed in');
-  assert.match(add, /kioskPinSheet\(\)/);
-  const gate = app.slice(app.indexOf('  kioskGate(purpose) {'), app.indexOf('  kpKey(el)'));
-  assert.match(gate, /isReal\(\) && !remOk\(\)/, 'no parent PIN on the device: parent sign-in');
-  assert.match(gate, /apiCall\('logout'/, 'a parent session left open underneath is ended before sign-in');
-  assert.match(gate, /kioskPinSheet\('exit'\)/);
-  assert.match(app, /kioskParents\(\) \{ return A\.kioskGate\('parents'\); \}/);
-  assert.match(app, /kioskExit\(\) \{ return A\.kioskGate\('exit'\); \}/);
+  assert.match(add, /kioskPinSheet\('add'\)/);
+  assert.match(app, /kioskParents\(\) \{ kioskPinSheet\('exit'\); return true; \}/, 'Parents asks for a parent PIN');
   assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
-  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit)/);
+  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay)/);
   console.log('kiosk safe tests passed');
 }
 
@@ -501,7 +495,7 @@ console.log('goal waterfall tests passed');
   assert.match(hv, /together/); assert.match(hv, /'Waiting'/); assert.match(hv, /'Not yet'/); assert.match(hv, /'Paid ✓'/);
   assert.doesNotMatch(hv, /choreApprove|approveBtns/, 'history has no approval controls');
   assert.match(eng, /it\.doneAt = Date\.now\(\)/); assert.match(eng, /it\.decidedAt = Date\.now\(\)/);
-  assert.match(sw, /centsible-v18-(task-history|task-edit)/);
+  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay)/);
   // engine: timestamps recorded
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -525,10 +519,10 @@ console.log('goal waterfall tests passed');
   assert.match(app, /Undo — not done yet/);
   assert.match(app, /'kioskReassign'/); assert.match(app, /kidReassignChore/);
   const kp = app.slice(app.indexOf('function kioskEditSheet('), app.indexOf('function kidEditSheet('));
-  assert.doesNotMatch(kp, /Approve|choreApprove/, 'kiosk edit panel has no Approve');
+  assert.doesNotMatch(kp, /choreApprove|choreNo/, 'kiosk edit panel never approves without a PIN'); assert.match(kp, /kioskApprove[^>]*data-d=[^>]*>Parent: Approve/, 'quiet Parent: Approve (PIN)');
   assert.match(kp, /We both did it/);
   assert.match(eng, /export function reassignChore/);
-  assert.match(sw, /centsible-v18-task-edit/);
+  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay)/);
   // engine
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -542,4 +536,53 @@ console.log('goal waterfall tests passed');
   E.approveChore(s, it.id, 'Sergio');
   assert.throws(() => E.reassignChore(s, it.id, ['amelia']), /paid/);
   console.log('task edit panel tests passed');
+}
+
+{ // v18: kiosk entry lives on the family login screen; the kiosk never drops to "Who is using"; parent PIN picker; Earned this week
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
+  // entry: family login screen only
+  assert.equal((app.match(/data-act="openBoard"/g) || []).length, 1, 'one kiosk entry');
+  assert.match(fn('function viewHome()', 'const appleOn'), /data-act="openBoard"><span class="ke-ic"[\s\S]*Family kiosk/, 'Family kiosk button on the family login screen');
+  assert.doesNotMatch(app, /Open the family kiosk/, 'no kiosk link inside the parent app');
+  assert.match(fn('  openBoard() {', '  closeBoard()'), /goKiosk\(\)/); assert.match(app, /closeBoard\(\) \{ leaveKiosk\(\)/, 'Back = family login, no PIN');
+  // never "Who is using": every path that used to go home checks kioskSticky first
+  assert.match(fn('function lockNow(', 'function checkAutoLock'), /kioskSticky\(\)\) \{ goKiosk\(\)[\s\S]*ui\.screen = 'home'/, 'auto-lock keeps the kiosk');
+  assert.match(fn('function handleErr(', 'async function realLogin'), /code === 'session'[\s\S]*kioskSticky\(\)\) \{ goKiosk\(\); return; \}[\s\S]*ui\.screen = 'home'/, 'session expiry keeps the kiosk');
+  assert.match(app, /A\.home = function[\s\S]*kioskSticky\(\)\) goKiosk\(\)/, 'home() returns to the kiosk');
+  assert.match(app, /isReal\(\) && dev\.deviceToken && ui\.screen === 'home' && \(kioskFlag\(\) \|\| kitchenOn\(\)\)/, 'a relaunched kiosk comes back as a kiosk');
+  assert.match(fn('async function loadBoard()', 'const parentIn'), /deviceToken: dev\.deviceToken/, 'the board reads on the device token');
+  assert.match(app, /if \(!kioskSticky\(\)\) return;/, 'idle lock only returns to the kiosk');
+  assert.match(app, /const kitchenOn = \(\) => kitchenSet\(\) &&/);
+  // parent PIN: picker first, that parent's own PIN, one-shot approve
+  const pin = fn('function kioskParentList()', '// ---------- tours');
+  assert.match(pin, /Who’s the parent\?/); assert.match(pin, /Set up a PIN on this iPad from your parent settings/);
+  assert.match(pin, /usable\.length === 1 \? 'pin'/, 'single parent with a PIN skips the picker'); assert.match(pin, /’s PIN<\/b>/); assert.match(pin, /Enter \$\{esc\(nm\)\}’s PIN/);
+  assert.match(pin, /apiCall\('kioskApprove'/); assert.match(pin, /apiCall\('kioskParentLogin'/); assert.match(pin, /'Approved — ' \+ fmt\(out\.total\) \+ ' to '/);
+  assert.doesNotMatch(pin, /resumeParent/, 'kiosk PINs no longer depend on the remembered-device token');
+  assert.match(css, /\.who-pick\.kp-parent\.off/);
+  // Earned this week
+  assert.match(app, /earnWeekCard\(k\.id\) \+ kidChoresCard\(k, peek\)/); assert.match(app, /Earned this week/); assert.match(app, /Starts over on /);
+  const s = on(NS(E.fromYMD(2026, 12, 11))); s.settings.choresOn = true; s.chores = []; s.choreItems = []; // Friday
+  assert.equal(E.dow(s.today), 5);
+  s.settings.allowanceDow = 0; assert.equal(E.allowanceWeekStart(s), s.today - 5, 'Sunday start');
+  s.settings.allowanceDow = 5; assert.equal(E.allowanceWeekStart(s), s.today, 'allowance day itself starts a fresh week');
+  s.settings.allowanceDow = 3; assert.equal(E.allowanceWeekStart(s), s.today - 2, 'Wednesday start');
+  delete s.settings.allowanceDow; assert.equal(E.allowanceWeekStart(s), s.today - 5, 'unset: Sunday');
+  s.settings.allowanceDow = 0;
+  const mk = (title, cents) => { const c = E.createChore(s, { title, cents, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio'); return s.choreItems.find(i => i.choreId === c.id && i.status === 'todo'); };
+  const a = mk('A', 100), b = mk('B', 250), d = mk('D', 400), w = mk('W', 60);
+  E.completeChore(s, a.id, 'cora'); E.approveChore(s, a.id, 'Sergio');
+  E.completeChore(s, b.id, 'cora'); E.approveChore(s, b.id, 'Sergio'); b.decidedDay = s.today - 6; // paid last Saturday, before this allowance week
+  E.completeChoreTogether(s, d.id, ['cora', 'amelia']); E.approveChore(s, d.id, 'Sergio');
+  E.completeChore(s, w.id, 'cora');
+  const share = d.paid.find(x => x.kid === 'cora').cents;
+  assert.deepEqual(E.earnedThisWeek(s, 'cora'), { cents: 100 + share, waiting: 60, from: s.today - 5 }, 'paid this week (team share + bonus) and waiting');
+  assert.equal(E.earnedThisWeek(s, 'amelia').cents, d.paid.find(x => x.kid === 'amelia').cents);
+  assert.equal(E.choreBoard(s).kids.find(k => k.id === 'cora').earnedAllowWeekCents, 100 + share);
+  s.today += 2; // Sunday: allowance day, everything resets
+  assert.equal(E.earnedThisWeek(s, 'cora').cents, 0, 'resets at the start of allowance day');
+  console.log('kiosk stays, parent picker and earned-this-week tests passed');
 }

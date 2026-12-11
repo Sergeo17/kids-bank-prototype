@@ -922,3 +922,33 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .kid-opt{min-height:56px;border-radius:16px;border:2px solid var(--line);background:var(--card);font-weight:700;font-size:1rem}
 .undo-btn{color:#a33a3a;margin-bottom:8px}
 .chore-wait .chore-amt{font-size:.8rem;color:#8a959a}
+
+/* v18: kiosk entry on the family login screen, kiosk parent picker, parent buttons in the task panel, "Earned this week" */
+.kiosk-enter{display:flex;align-items:center;gap:14px;width:100%;max-width:420px;margin:22px auto 0;background:var(--card);border:3px solid var(--teal,#1c5e66);border-radius:22px;padding:14px 18px;box-shadow:var(--sh);text-align:left;color:var(--ink)}
+.kiosk-enter:active{transform:scale(.98)}
+.kiosk-enter .ke-ic{font-size:2rem;line-height:1}
+.kiosk-enter .ke-t{display:flex;flex-direction:column;gap:2px}.kiosk-enter b{font-size:1.2rem;color:var(--teal,#1c5e66)}.kiosk-enter small{color:var(--muted);font-weight:600;font-size:.88rem}
+.kid-chip .kc-t{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15}.kid-chip .kc-t small{color:var(--good);font-weight:700;font-size:.75rem}
+.edit-parent{margin:12px 0 4px;padding-top:8px;border-top:2px dashed var(--line)}.edit-parent .edit-lbl{margin:0 0 6px;font-size:.85rem;color:var(--muted)}
+.edit-parent-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn.quiet{background:transparent;border:2px solid var(--line);box-shadow:none;color:#3b4a50;font-size:.92rem;padding:10px 8px;min-height:44px}
+.kp-grid{margin-top:12px}.who-pick.kp-parent{min-height:132px}.who-pick.kp-parent .avatar.xl{--s:64px}
+.who-pick.kp-parent.off{opacity:.5;border-style:dashed;cursor:default}.who-pick.kp-parent.off small{font-size:.74rem;font-weight:600;color:var(--muted);text-align:center;line-height:1.2}
+.kp-alt{display:block;margin:4px auto 0;color:var(--muted);font-weight:700;text-decoration:underline;text-underline-offset:3px;text-align:center}
+.kp-back{margin-right:8px;font-size:1.3rem;padding:2px 12px}.sheet-h .kp-back + b{margin-right:auto}
+.week-card{padding:12px 16px;margin-bottom:10px}.week-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.week-l{font-weight:800}.week-amt{font-size:1.5rem;color:var(--good)}
+.week-sub{margin:2px 0 0;color:var(--muted);font-size:.82rem;font-weight:600}
+
+.kp-other{text-align:center;margin:6px 0 0;color:var(--muted)}
+.kp-alt{min-height:44px;padding:10px 14px}
+/* v18: family login with the Family kiosk card fits a landscape iPad (1024x768) without scrolling */
+@media (min-width:700px) and (max-height:820px){
+.home:has(.kiosk-enter){padding-top:16px}
+.home:has(.kiosk-enter) .brand .logo{width:72px;height:72px;font-size:30px;border-radius:18px}.home:has(.kiosk-enter) .brand .logo.ck::after{bottom:14px;width:22px}
+.home:has(.kiosk-enter) .brand h1{font-size:1.9rem;margin-top:4px}
+.home:has(.kiosk-enter) .ask{margin:14px 0 10px}
+.home:has(.kiosk-enter) .kid-pick{padding:14px 10px 12px}.home:has(.kiosk-enter) .kid-pick .avatar.xl{--s:100px}
+.home:has(.kiosk-enter) .grownups{margin-top:14px}
+.home:has(.kiosk-enter) .kiosk-enter{margin-top:12px;padding:12px 18px}
+.home:has(.kiosk-enter) .hint{margin-top:14px}
+}

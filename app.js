@@ -110,7 +110,7 @@ const remOk = () => !!(rem && rem.token && isReal() && dev && dev.familyId === r
 const AUTOLOCK_CHOICES = [5, 15, 30, 60];
 const autoLockMin = () => { const n = getJSON(AUTOLOCK_KEY); return AUTOLOCK_CHOICES.includes(n) ? n : 15; };
 const weakParentPinClient = p => { if (!/^\d{4,6}$/.test(p)) return true; const d = p.split('').map(Number); if (d.every(x => x === d[0])) return true; const st = d[1] - d[0]; if ((st === 1 || st === -1) && d.every((x, i) => !i || x - d[i - 1] === st)) return true; const h = p.length / 2; return (p.length % 2 === 0 && p.slice(0, h) === p.slice(h)); };
-let lastTouchA = 0;
+let lastTouchA = 0, lastProfAt = 0;
 function touchActive() { const n = Date.now(); if (n - lastTouchA < 4000) return; lastTouchA = n; if (sess && sess.role === 'parent') { try { localStorage.setItem(ACTIVE_KEY, String(n)); } catch (e) {} } }
 const parentIdleMs = () => Date.now() - (+localStorage.getItem(ACTIVE_KEY) || 0);
 function clearRemember() { rem = null; setJSON(REMEMBER_KEY, null); }
@@ -120,6 +120,7 @@ function lockNow(msg) {
   const t = sess.token; apiCall('logout', { token: t }).catch(() => {});
   sess = null; setJSON(SESSION_KEY, null); ui.identities = null; ui.parent = null; ui.pKid = null; ui.pMoney = null; ui.tour = null;
   try { S = profileState(profiles); } catch (e) {}
+  if (kioskSticky()) { goKiosk(); render(); return; } // the kiosk never drops to "Who is using": the session ends quietly, the board keeps running on the device
   closeSheet(); ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null;
   if (msg) toast(msg); render();
 }
@@ -326,7 +327,7 @@ function viewHome() {
   return `<main class="home"><header class="brand"><div class="logo ck" role="img" aria-label="Centsible Kids">CK</div><h1>${BRAND}</h1><p>A family bank just for you</p></header>
   <h2 class="ask">${isReal() ? 'Who’s using Centsible?' : 'Who’s banking today?'}</h2>${isReal() ? whoGrid(false, true) : `<div class="kid-picks">${kids}</div>
   <button class="grownups" data-act="parentLogin">🔒 Parents</button>`}
-  ${E.choresOn(S) ? '<button class="grownups" data-act="openBoard">Family kiosk</button>' : ''}
+  ${E.choresOn(S) ? '<button class="kiosk-enter" data-act="openBoard"><span class="ke-ic" aria-hidden="true">🖥️</span><span class="ke-t"><b>Family kiosk</b><small>Tasks to earn on a shared screen. Tap Done, no PIN needed.</small></span></button>' : ''}
   ${isReal() ? (kidList().length ? '' : `<p class="info">${profiles ? 'No kids yet — a parent can add them after signing in.' : 'Connecting to your family bank…'}</p>`) + '<p class="fine">Our family bank · money is tracked by Mom and Dad, not a real bank.</p>'
     : `<aside class="hint"><b>Demo hint</b><span>Cora PIN <code>1111</code> · Amelia PIN <code>2222</code> · Parent passcode <code>0000</code></span></aside>
   <p class="fine">Pretend money — no real bank. Demo data only.</p>`}</main>`;
@@ -1188,7 +1189,24 @@ function cashSection(kidId) {
 }
 // ---------- chores & family board (v16) ----------
 const KITCHEN_KEY = 'centsible-kitchen-v1';
-const kitchenOn = () => { if (!E.choresOn(S)) return false; try { return localStorage.getItem(KITCHEN_KEY) === '1'; } catch (e) { return false; } };
+const kitchenSet = () => { try { return localStorage.getItem(KITCHEN_KEY) === '1'; } catch (e) { return false; } };
+const choresKnownOff = () => !!(profiles && profiles.features && profiles.features.chores === false);
+// With nobody signed in the device only knows what the family's switches said at the last profile refresh. Unknown counts as on.
+const kitchenOn = () => kitchenSet() && ((sess || !isReal()) ? E.choresOn(S) : !choresKnownOff());
+/* v18: the kiosk is a DEVICE mode. Tapping "Family kiosk" on the family login screen turns it on; it runs on the paired device token
+   with no parent or kid session, and it stays on across idle time, session expiry, auto-lock and app relaunches until someone taps ‹ Back. */
+const KIOSK_KEY = 'centsible-kiosk-v1';
+const kioskFlag = () => { try { return localStorage.getItem(KIOSK_KEY) === '1'; } catch (e) { return false; } };
+const setKioskFlag = on => { try { if (on) localStorage.setItem(KIOSK_KEY, '1'); else localStorage.removeItem(KIOSK_KEY); } catch (e) {} };
+const kioskSticky = () => isReal() ? !!(dev && dev.deviceToken && (ui.boardMode || ui.screen === 'board' || kioskFlag() || kitchenOn())) : !!(ui.boardMode || kitchenOn());
+/** Go (back) to the kiosk without a word. Used whenever something would otherwise send the device to "Who is using". */
+function goKiosk() {
+  if ($('#sheet-root').innerHTML) closeSheet();
+  ui.kid = null; ui.parent = null; ui.pKid = null; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null; ui.grabItem = null; ui.tour = null;
+  ui.screen = 'board'; ui.boardMode = true; if (isReal()) setKioskFlag(true);
+  loadBoard();
+}
+function leaveKiosk() { setKioskFlag(false); ui.boardMode = false; ui.board = null; ui.screen = 'home'; }
 const JAR_LABEL = { spend: 'Spend', save: 'Save', give: 'Give' };
 const timeLabel = tm => { if (!tm) return ''; const [h, m] = String(tm).split(':').map(Number); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM'); };
 const choreItems = () => S.choreItems || [];
@@ -1232,11 +1250,17 @@ function kidChoresCard(k, peek) {
   return '<section class="card chores-card" data-tour="k-chores"><div class="card-h"><b>' + (peek ? esc(k.name) + "'s tasks" : 'Tasks to earn') + '</b>' + seeAll + '</div>' + (rows ? '<ul class="chore-list">' + rows + '</ul>' : '<p class="muted">' + (peek ? 'No tasks set up yet.' : 'No tasks right now. Check back later!') + '</p>') + '</section>';
 }
 /** Kid Earn tab (v18): the dedicated chores screen; Kid Home stays focused on saving. */
+// v18: "Earned this week" = PAID task earnings since the last allowance day (the kid's own share, team bonus included). It starts over at the start of allowance day
+// (Money rules, default Sunday). Money still waiting for a parent is shown separately, muted.
+function earnWeekCard(kid) {
+  const w = E.earnedThisWeek(S, kid), dn = E.DOWS[Number.isInteger(S.settings.allowanceDow) ? S.settings.allowanceDow : 0];
+  return `<section class="card week-card" aria-label="Earned this week"><div class="week-row"><span class="week-l">Earned this week</span><b class="week-amt">${fmt(w.cents)}</b></div><p class="week-sub">${w.waiting ? 'Waiting: ' + fmt(w.waiting) + ' · ' : ''}Starts over on ${dn}</p></section>`;
+}
 function kidChores(k) {
   const peek = parentPeek();
   const paidToday = choreItems().filter(i => i.status === 'approved' && choreKindOf(i) === 'anytime' && i.decidedDay === S.today && memberIds(i).includes(k.id));
   const earned = paidToday.reduce((a, i) => a + paidOf(i, k.id), 0);
-  return kidChoresCard(k, peek) + (earned ? '<p class="quiet center chore-earned">Earned from tasks today: ' + fmt(earned) + ' ✓</p>' : '');
+  return earnWeekCard(k.id) + kidChoresCard(k, peek) + (earned ? '<p class="quiet center chore-earned">Earned from tasks today: ' + fmt(earned) + ' ✓</p>' : '');
 }
 function choreApproveRows(kidId) {
   return choreItems().filter(i => i.status === 'pending' && (!kidId || memberIds(i).includes(kidId))).sort((a, b) => (a.doneDay || 0) - (b.doneDay || 0)).map(i => {
@@ -1258,7 +1282,7 @@ function pChores() {
   const approvals = choreApproveRows();
   const defRows = act.map(c => '<li class="chore-def"><div class="tx-m"><b>' + esc(c.title) + '</b><small>' + fmt(c.cents) + ' · ' + esc(oftenText(c)) + (c.assignment !== 'open' && (c.kids || []).length === 1 && S.kids[c.kids[0]] ? ' · Only ' + esc(S.kids[c.kids[0]].name) : '') + '</small></div><div class="actions tight"><button class="btn small" data-act="choreEdit" data-id="' + c.id + '">Edit</button><button class="btn small" data-act="choreRetireAsk" data-id="' + c.id + '">Remove</button></div></li>').join('');
   return '<section class="card" data-tour="p-chore-wait"><div class="card-h"><b>Waiting for approval</b></div>' + (approvals ? '<ul class="txs preqs">' + approvals + '</ul>' : '<p class="muted">Nothing waiting. When a kid taps Done, it shows up here.</p>') + '</section>'
-    + '<section class="card"><div class="card-h"><b>Tasks to earn</b><button class="pill" data-act="choreAdd">+ Add</button></div>' + (defRows ? '<ul class="chore-defs">' + defRows + '</ul>' : '<p class="muted">Start with one or two, like “Take out the garbage” once a week.</p>') + '<button class="link kiosk-link" data-act="openBoard">Open the family kiosk (for a shared iPad)</button><button class="link kiosk-link hist-link" data-act="taskHistory">🕘 Task history</button></section>';
+    + '<section class="card"><div class="card-h"><b>Tasks to earn</b><button class="pill" data-act="choreAdd">+ Add</button></div>' + (defRows ? '<ul class="chore-defs">' + defRows + '</ul>' : '<p class="muted">Start with one or two, like “Take out the garbage” once a week.</p>') + '<button class="link kiosk-link hist-link" data-act="taskHistory">🕘 Task history</button></section>';
 }
 function payChipsPaint(f) { const c = E.parseCents(f.elements.amt.value); f.querySelectorAll('.pay-chips .chip').forEach(b => { const on = c !== null && +b.dataset.v === c; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); const dec = f.querySelector('.pay-step [data-d="-25"]'); if (dec) dec.disabled = c !== null && c <= 25; }
 function choreForm(c, formName = 'chore') {
@@ -1322,9 +1346,14 @@ function taskHistoryView(kidId) {
 async function loadBoard() {
   if (!isReal()) return;
   try {
-    const r = await apiCall('choreBoard', sess ? { token: sess.token } : { deviceToken: dev && dev.deviceToken });
+    // The kiosk always reads the board with the paired DEVICE token, so no parent or kid session can expire underneath it.
+    const r = await apiCall('choreBoard', dev && dev.deviceToken ? { deviceToken: dev.deviceToken } : { token: sess && sess.token });
     ui.board = r.result; ui.boardErr = '';
-  } catch (e) { ui.boardErr = e.code === 'session' ? 'Please sign in again.' : e.message; if (e.code === 'session') { handleErr(e); }
+    if (!sess && Date.now() - lastProfAt > 60000) refreshProfiles();
+  } catch (e) {
+    ui.boardErr = e.message;
+    if (e.code === 'device') handleErr(e);
+    else if (/turned off/i.test(e.message || '') && ui.screen === 'board') { if (profiles) { profiles.features = { ...(profiles.features || {}), chores: false }; setJSON(PROFILES_KEY, { ...profiles, familyName: ui.familyName }); } leaveKiosk(); toast('Tasks are turned off for this family.'); }
   }
   if (ui.screen === 'board') safeRender();
 }
@@ -1354,19 +1383,19 @@ function kioskCard(i, b) {
   return `<li class="kt ${i.status}${i.status === 'pending' ? ' tap' : ''}"${tap}>${head}<div class="kt-r">${right}</div></li>`;
 }
 function boardView() {
-  const b = boardData(), can = parentIn(), lock = kitchenOn();
+  const b = boardData();
   const bits = [];
   if (b && b.familyName) bits.push(esc(b.familyName));
   if (b) bits.push(esc(fmtDayLong(b.today)));
   // v18 kid-safe kiosk: no approvals here, and leaving to the parent view always needs the parent PIN (or parent sign-in).
-  const exit = can ? '<button class="pill" data-act="kioskExit">‹ Back</button>' : (lock ? '' : '<button class="pill" data-act="closeBoard">‹ Back</button>');
-  const acts = `<button class="btn primary kiosk-add" data-act="kioskAdd">+ Add task</button>${exit}<button class="pill" data-act="kioskParents">Parents</button>`;
+  // ‹ Back returns to the family login screen (kid-safe, no PIN). Parents (the parent app) and + Add task need a parent's own PIN.
+  const acts = `<button class="btn primary kiosk-add" data-act="kioskAdd">+ Add task</button><button class="pill" data-act="closeBoard">‹ Back</button><button class="pill" data-act="kioskParents">Parents</button>`;
   const top = `<header class="kiosk-top"><div class="kiosk-id"><span class="board-brand">Family kiosk</span><h1>Tasks to earn</h1><p>${bits.join(' · ')}</p></div><div class="kiosk-acts">${acts}</div></header>`;
   if (!b) return `<main class="board kiosk">${top}<p class="board-hint">${ui.boardErr ? esc(ui.boardErr) : 'Loading the family kiosk…'}</p></main>`;
   const tasks = kioskTasks(b).filter(i => i.status !== 'approved' || isRecentTask(i)), waiting = tasks.filter(i => i.status === 'pending').length;
   const sum = [waiting ? plural(waiting, 'task') + ' waiting for a parent' : '', b.earnedTodayCents ? 'Earned today ' + fmt(b.earnedTodayCents) : ''].filter(Boolean).join(' · ');
   const grid = tasks.length ? `<ul class="kiosk-grid">${tasks.map(i => kioskCard(i, b)).join('')}</ul>` : `<p class="board-hint kiosk-empty">No tasks right now. A parent can add one with + Add task.</p>`;
-  const mine = !can && (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}: open my bank">${avatar(k)}<b>${esc(k.name)}</b></button>`).join('')}</footer>` : '';
+  const mine = (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}: open my bank${k.earnedAllowWeekCents ? ', earned ' + fmt(k.earnedAllowWeekCents) + ' this week' : ''}">${avatar(k)}<span class="kc-t"><b>${esc(k.name)}</b>${k.earnedAllowWeekCents ? `<small>${fmt(k.earnedAllowWeekCents)} this week</small>` : ''}</span></button>`).join('')}</footer>` : '';
   return `<main class="board kiosk">${top}${sum ? `<p class="kiosk-sum">${sum}</p>` : ''}${grid}${mine}</main>`;
 }
 // "Who did this?": the kiosk never assumes a signed-in kid. Whoever taps Done says who they are.
@@ -1399,7 +1428,7 @@ function kioskEditSheet(i, b) {
   const who = all.map(k => { const on = !together && cur.includes(k.id); return `<button type="button" class="who-pick${on ? ' on' : ''}" style="--c:${k.color}" data-act="kioskReassign" data-i="${esc(i.id)}" data-k="${esc(k.id)}" aria-pressed="${on}" aria-label="${esc(k.name)} did it">${avatar(k, 'xl')}<b>${esc(k.name)}</b>${on ? '<span class="pick-now">✓ Did it</span>' : ''}</button>`; }).join('');
   const both = all.length >= 2 && i.open ? `<button type="button" class="who-both${together ? ' on' : ''}" data-act="kioskReassign" data-i="${esc(i.id)}" data-both="1" aria-pressed="${together}"><span class="who-avs">${all.map(k => avatar(k)).join('')}</span><b>${all.length === 2 ? 'We both did it' : 'We all did it'}</b>${together ? '<span class="pick-now">✓</span>' : ''}</button>` : '';
   const picker = i.open ? `<p class="edit-lbl">Who did it?</p><div class="who-grid">${who}</div>${both}` : `<p class="edit-who-fixed">${cur.map(id => byId[id]).filter(Boolean).map(k => avatar(k)).join('')} <b>${esc(andList(cur.map(id => byId[id] && byId[id].name).filter(Boolean)))}</b></p>`;
-  sheet(`<div class="sheet-h"><b>${esc(i.title)}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task edit-meta"><span>${fmt(i.cents)}</span><span class="chore-st">Waiting for a parent</span></p>${picker}<button class="btn wide undo-btn" data-act="kioskUndo" data-i="${esc(i.id)}">Undo — not done yet</button><button class="btn wide" data-act="closeSheet">Cancel</button>`);
+  sheet(`<div class="sheet-h"><b>${esc(i.title)}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task edit-meta"><span>${fmt(i.cents)}</span><span class="chore-st">Waiting for a parent</span></p>${picker}<div class="edit-parent"><p class="edit-lbl">Parent only · needs a PIN</p><div class="edit-parent-btns"><button class="btn quiet" data-act="kioskApprove" data-i="${esc(i.id)}" data-d="approve">Parent: Approve</button><button class="btn quiet" data-act="kioskApprove" data-i="${esc(i.id)}" data-d="reject">Parent: Not yet</button></div></div><button class="btn wide undo-btn" data-act="kioskUndo" data-i="${esc(i.id)}">Undo — not done yet</button><button class="btn wide" data-act="closeSheet">Cancel</button>`);
 }
 function kidEditSheet(i, kid) {
   const ids = memberIds(i).filter(Boolean), together = ids.length >= 2;
@@ -1411,8 +1440,18 @@ function kidEditSheet(i, kid) {
   }
   sheet(`<div class="sheet-h"><b>${esc(i.title)}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="who-task edit-meta"><span>${fmt(together ? E.chorePayout(S, i.cents, ids.length).shares[Math.max(0, ids.indexOf(kid))] : i.cents)}${together ? ' your share' : ''}</span><span class="chore-st">Waiting for a parent</span></p>${picker}<button class="btn wide undo-btn" data-act="choreUndo" data-i="${esc(i.id)}">Undo — not done yet</button><button class="btn wide" data-act="closeSheet">Cancel</button>`);
 }
-// Parent PIN confirm for "+ Add task". Own keypad (no text field, so no iOS keyboard).
-const kpLen = () => !isReal() ? (String(S.parentCode || '').length || 4) : (rem && rem.pinLen >= 4 && rem.pinLen <= 6 ? rem.pinLen : null);
+// ---------- v18: a parent PIN on the kiosk. First "Who's the parent?", then THAT parent's own PIN. Own keypad (no text field, so no iOS keyboard). ----------
+const firstName = n => String(n || 'Parent').trim().split(/\s+/)[0] || 'Parent';
+/** Parents the kiosk can offer. A PIN belongs to one parent; hasPin / pinLen come from the server (deviceProfiles). Demo: both parents share the demo passcode. */
+function kioskParentList() {
+  if (!isReal()) return (S.parents || []).map(p => ({ id: p.id, name: p.name, emoji: p.emoji, hasPin: p.hasPin !== false, pinLen: String(S.parentCode || '').length || 4 }));
+  return ((profiles && profiles.parents) || []).map(p => ({ id: p.id, name: p.name, emoji: p.emoji, hasPin: !!p.hasPin, pinLen: p.digits >= 4 && p.digits <= 6 ? p.digits : 0 }));
+}
+function kpWhat(kp) {
+  const c = kp.ctx || {}, t = c.title ? '“' + c.title + '”' : 'this task';
+  return kp.purpose === 'exit' ? 'to open the parent view' : kp.purpose === 'approve' ? 'to approve ' + t + (c.cents ? ' (' + fmt(c.cents) + ')' : '') : kp.purpose === 'reject' ? 'to send ' + t + ' back' : 'to add a task';
+}
+const kpLen = () => { const kp = ui.kp, p = kp && kioskParentList().find(x => x.id === kp.parent); return p && p.pinLen ? p.pinLen : null; };
 function kpHtml() {
   const kp = ui.kp || { pin: '', err: '', len: 4 }, nd = kp.len || Math.max(4, kp.pin.length || 4);
   const dots = Array.from({ length: nd }, (_, n) => `<i class="dot ${n < kp.pin.length ? 'on' : ''}"></i>`).join('');
@@ -1420,37 +1459,64 @@ function kpHtml() {
   return `<div class="pin-entry"><div class="dots ${kp.err ? 'shake' : ''} ${kp.busy ? 'busy' : ''}" aria-hidden="true">${dots}</div></div><p class="pin-err" role="status">${esc(kp.err) || '&nbsp;'}</p><div class="keypad">${keys}</div>`;
 }
 const kpPaint = () => { const el = document.querySelector('#sheet-root .kp'); if (el) el.innerHTML = kpHtml(); };
-function kioskPinSheet(purpose = 'add') {
-  ui.kp = { pin: '', err: '', busy: false, len: kpLen(), purpose };
-  sheet(`<div class="sheet-h"><b>Parent PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted kp-note">${purpose === 'exit' ? 'Enter your PIN to open the parent view.' : 'Enter your PIN to add a task.'}</p><div class="kp">${kpHtml()}</div>`);
+const kpRepaintSheet = () => { const el = document.querySelector('#sheet-root .kp-sheet'); if (el) el.innerHTML = kpSheetInner(); };
+function kpSheetInner() {
+  const kp = ui.kp, ps = kioskParentList(), x = '<button class="x" data-act="closeSheet" aria-label="Close">×</button>';
+  if (kp.stage === 'none') return `<div class="sheet-h"><b>Parent PIN</b>${x}</div><p class="muted kp-note">No parent has a PIN on this iPad yet. A parent can set one up in their parent settings (“Stay signed in on this device”), or sign in with Google.</p><div class="actions"><button class="btn primary" data-act="kioskParentSignIn">Parent sign in</button><button class="btn" data-act="closeSheet">Cancel</button></div>`;
+  if (kp.stage === 'pick') {
+    const av = p => `<span class="avatar xl" style="--c:#1c5e66" aria-hidden="true">${esc(p.emoji || '🙂')}</span>`;
+    const rows = ps.map(p => p.hasPin
+      ? `<button type="button" class="who-pick kp-parent" data-act="kpPickParent" data-p="${esc(p.id)}" style="--c:#1c5e66" aria-label="${esc(firstName(p.name))}: enter PIN">${av(p)}<b>${esc(firstName(p.name))}</b></button>`
+      : `<button type="button" class="who-pick kp-parent off" disabled aria-label="${esc(firstName(p.name))} has no PIN on this iPad yet">${av(p)}<b>${esc(firstName(p.name))}</b><small>Set up a PIN on this iPad from your parent settings</small></button>`).join('');
+    return `<div class="sheet-h"><b>Who’s the parent?</b>${x}</div><p class="muted kp-note">Pick yourself, then type your PIN ${esc(kpWhat(kp))}.</p><div class="who-grid kp-grid">${rows}</div><button class="link kp-alt" data-act="kioskParentSignIn">Sign in with Google instead</button>`;
+  }
+  const p = ps.find(q => q.id === kp.parent) || {}, nm = firstName(p.name), multi = ps.filter(q => q.hasPin).length > 1;
+  return `<div class="sheet-h">${multi ? '<button type="button" class="pill kp-back" data-act="kpBackToPick" aria-label="Choose another parent">‹</button>' : ''}<b>${esc(nm)}’s PIN</b>${x}</div><p class="muted kp-note">Enter ${esc(nm)}’s PIN ${esc(kpWhat(kp))}.</p><div class="kp">${kpHtml()}</div>${!multi && ps.some(q => !q.hasPin) ? `<p class="fine kp-other">${esc(firstName(ps.find(q => !q.hasPin).name))} can set a PIN on this iPad from parent settings.</p>` : ''}`;
+}
+function kpChoose(id) { const p = kioskParentList().find(x => x.id === id), kp = ui.kp; if (!p || !kp) return; kp.parent = id; kp.stage = 'pin'; kp.pin = ''; kp.err = ''; kp.len = p.pinLen || null; }
+/** purpose: add (+ Add task), exit (Parents), approve / reject (the waiting-task panel). Only parents WITH a PIN are offered; with exactly one, the picker is skipped. */
+function kioskPinSheet(purpose = 'add', ctx = {}) {
+  const usable = kioskParentList().filter(p => p.hasPin);
+  ui.kp = { pin: '', err: '', busy: false, len: null, purpose, ctx, parent: null, stage: usable.length === 1 ? 'pin' : usable.length ? 'pick' : 'none' };
+  if (usable.length === 1) kpChoose(usable[0].id);
+  sheet('<div class="kp-sheet">' + kpSheetInner() + '</div>');
 }
 function kioskTaskSheet() { sheet('<div class="sheet-h"><b>New task</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>' + choreForm(null, 'kioskTask')); }
 function kioskDrop() { const k = ui.kioskParent; ui.kioskParent = null; ui.kp = null; if (k && k.token) apiCall('logout', { token: k.token }).catch(() => {}); }
 async function kpSubmit() {
-  const kp = ui.kp; if (!kp || kp.busy || !kp.pin) return;
+  const kp = ui.kp; if (!kp || kp.busy || !kp.pin || kp.stage !== 'pin') return;
   kp.busy = true; kp.err = ''; kpPaint();
+  const par = kioskParentList().find(x => x.id === kp.parent) || {}, purpose = kp.purpose, c = kp.ctx || {}, who = firstName(par.name);
   try {
-    if (!isReal()) {
-      if (kp.pin !== String(S.parentCode)) { const e = new Error('Oops, try again'); e.wrong = true; throw e; }
-      ui.kioskParent = { demo: true, name: (S.parents && S.parents[0] && S.parents[0].name) || 'Sergio' };
-    } else {
-      const res = await apiCall('resumeParent', { args: { rememberToken: rem.token, pin: kp.pin, deviceToken: dev && dev.deviceToken } });
-      ui.kioskParent = { token: res.token, name: res.name, res };
+    if (!isReal() && kp.pin !== String(S.parentCode)) throw new Error('That PIN isn’t right for ' + who + '.');
+    if (purpose === 'approve' || purpose === 'reject') {
+      // One-shot: the PIN is checked for this one decision and no parent session is ever opened.
+      let out;
+      if (!isReal()) {
+        const it = (S.choreItems || []).find(x => x.id === c.itemId);
+        if (!it || it.status !== 'pending') throw new Error(it && it.status === 'approved' ? 'This one is already paid.' : 'That task is not waiting for a parent.');
+        if (purpose === 'approve') { const r = E.approveChore(S, c.itemId, par.name, c.cents); out = { total: r.item.paidTotal, paid: r.item.paid.map(x => ({ name: S.kids[x.kid] ? S.kids[x.kid].name : '', cents: x.cents })) }; }
+        else { E.rejectChore(S, c.itemId, par.name, ''); out = { total: 0, paid: [] }; }
+        persist();
+      } else out = (await apiCall('kioskApprove', { args: { deviceToken: dev.deviceToken, parentId: kp.parent, pin: kp.pin, itemId: c.itemId, decision: purpose, cents: c.cents } })).result;
+      ui.kp = null; $('#sheet-root').innerHTML = '';
+      toast(purpose === 'approve' ? 'Approved — ' + fmt(out.total) + ' to ' + andList(out.paid.map(x => x.name).filter(Boolean)) : 'Sent back — they can try again');
+      if (isReal()) await loadBoard(); else render();
+      return;
     }
-    const purpose = kp.purpose; ui.kp = null;
+    const res = isReal() ? await apiCall('kioskParentLogin', { args: { deviceToken: dev.deviceToken, parentId: kp.parent, pin: kp.pin } }) : { demo: true, name: par.name, parent: par.id };
+    ui.kp = null;
     if (purpose === 'exit') {
-      // v18 kid-safe kiosk: the right parent PIN opens the parent view (same as a normal parent PIN unlock)
-      const k = ui.kioskParent; ui.kioskParent = null; $('#sheet-root').innerHTML = '';
-      ui.boardMode = false; ui.ptab = 'overview'; ui.pKid = null; scrollTo(0, 0);
-      if (!isReal()) { ui.parent = (S.parents && S.parents[0]) || { id: 'p1', name: (k && k.name) || 'Parent' }; ui.screen = 'parent'; }
-      else if (parentIn()) ui.screen = 'parent';
-      else { await startParentSession(k.res); ui.screen = 'parent'; lastTouchA = 0; touchActive(); }
+      // the right parent PIN opens the parent app; this is the only way out of the kiosk besides ‹ Back
+      $('#sheet-root').innerHTML = ''; setKioskFlag(false); ui.boardMode = false; ui.board = null; ui.ptab = 'overview'; ui.pKid = null; scrollTo(0, 0);
+      if (!isReal()) { ui.parent = (S.parents || []).find(p => p.id === res.parent) || { id: res.parent, name: res.name }; ui.screen = 'parent'; }
+      else { await startParentSession(res); ui.screen = 'parent'; lastTouchA = 0; touchActive(); }
       render();
-    }
-    else kioskTaskSheet();
+    } else { ui.kioskParent = res.demo ? { demo: true, name: res.name } : { token: res.token, name: res.name }; kioskTaskSheet(); }
   } catch (e) {
-    if (isReal() && e.code === 'reauth') { clearRemember(); closeSheet(); toast(e.message, true); return; }
+    if (isReal() && e.code === 'device') { ui.kp = null; $('#sheet-root').innerHTML = ''; handleErr(e); render(); return; }
     kp.busy = false; kp.pin = ''; kp.err = e.message || 'Oops, try again'; kpPaint();
+    if (isReal() && e.code !== 'pin' && e.code !== 'locked' && e.code !== 'offline' && (purpose === 'approve' || purpose === 'reject')) loadBoard();
   }
 }
 // ---------- tours ----------
@@ -2214,7 +2280,7 @@ async function act(name, args) {
 }
 function handleErr(err) {
   const code = err && err.code;
-  if (code === 'session' && isReal()) { const wasParent = sess && sess.role === 'parent'; sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; ui.kid = null; ui.parent = null; closeSheet(); toast(wasParent && remOk() ? 'Locked 🔒 Tap your name and type your PIN.' : 'Please sign in again 🔒', true); return; }
+  if (code === 'session' && isReal()) { const wasParent = sess && sess.role === 'parent'; sess = null; setJSON(SESSION_KEY, null); S = profileState(profiles); if (kioskSticky()) { goKiosk(); return; } ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; ui.kid = null; ui.parent = null; closeSheet(); toast(wasParent && remOk() ? 'Locked 🔒 Tap your name and type your PIN.' : 'Please sign in again 🔒', true); return; }
   if (code === 'device' && isReal()) { forgetDevice(); closeSheet(); toast('This device was removed from the family bank. A parent can set it up again.', true); return; }
   toast((err && err.message) || 'Something went wrong', true);
 }
@@ -2259,6 +2325,7 @@ function forgetDevice() {
 }
 async function refreshProfiles() {
   if (!isReal() || !dev.deviceToken) return;
+  lastProfAt = Date.now();
   try {
     const res = await apiCall('deviceProfiles', { args: { deviceToken: dev.deviceToken } });
     profiles = { ...res.profiles, features: res.features || {} }; ui.familyName = res.familyName || ''; setJSON(PROFILES_KEY, { ...profiles, familyName: ui.familyName });
@@ -2273,6 +2340,7 @@ async function refresh() {
   refreshing = true; setSync('syncing');
   try {
     const res = await api('state'); S = res.state; setSync('ok');
+    if (profiles && S.settings) { const f = { chores: !!S.settings.choresOn, gifts: !!S.settings.giftsOn }; if (!profiles.features || profiles.features.chores !== f.chores || profiles.features.gifts !== f.gifts) { profiles.features = f; setJSON(PROFILES_KEY, { ...profiles, familyName: ui.familyName }); } }
     if (sess.role === 'kid') { if (ui.screen !== 'kid') { ui.kid = sess.kid; ui.screen = 'kid'; ui.tab = 'home'; } }
     else if (ui.screen !== 'parent' && ui.screen !== 'setup' && ui.screen !== 'pair' && ui.screen !== 'board' && ui.screen !== 'admin') { ui.parent = S.parents.find(p => p.id === sess.parent); ui.screen = 'parent'; ui.ptab = ui.ptab || 'overview'; }
     else if (!ui.parent || !S.parents.find(p => p.id === ui.parent.id)) ui.parent = S.parents.find(p => p.id === sess.parent) || ui.parent;
@@ -2512,25 +2580,25 @@ const A = {
     const key = el.dataset.k, on = el.checked, name = key === 'choresOn' ? 'Earn' : key === 'kidPhotosOn' ? 'Kid photos' : 'Gifts between sisters';
     return act('updateSettings', { patch: { [key]: on } }).then(() => { toast(name + (on ? ' are on. Kids and parents can see them now.' : ' are off. Everything is hidden, nothing was deleted.')); });
   },
-  openBoard() { if (!E.choresOn(S)) return; ui.screen = 'board'; ui.boardMode = !parentIn(); ui.board = null; ui.boardErr = ''; loadBoard(); scrollTo(0, 0); },
-  closeBoard() { if (parentIn()) { ui.screen = 'parent'; ui.ptab = 'overview'; } else { ui.boardMode = false; ui.screen = 'home'; } scrollTo(0, 0); },
-  kioskAdd() {
-    if (isReal() && !remOk()) { sheet('<div class="sheet-h"><b>Parents only</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted">To add tasks from this iPad, a parent signs in once and picks a PIN. After that, the PIN is all it takes.</p><div class="actions"><button class="btn primary" data-act="kioskParentSignIn">Parent sign in</button><button class="btn" data-act="closeSheet">Not now</button></div>'); return true; }
-    kioskPinSheet(); return true;
+  // The kiosk starts from the family login screen ("Who's using Centsible?"), on the paired device token, with no parent or kid signed in.
+  openBoard() {
+    if (isReal()) { if (!dev || !dev.deviceToken) { toast('This device is not set up yet.', true); return; } if (choresKnownOff()) return; if (sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} } }
+    else if (!E.choresOn(S)) return;
+    ui.board = null; ui.boardErr = ''; goKiosk(); scrollTo(0, 0);
   },
-  kioskParentSignIn() { closeSheet(); A.parentLogin(); },
-  kioskParents() { return A.kioskGate('parents'); },
-  kioskExit() { return A.kioskGate('exit'); },
-  kioskGate(purpose) {
-    if (isReal() && !remOk()) {
-      // no parent PIN on this device: the parent sign-in flow, after ending any parent session left open underneath
-      if (parentIn() && sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} }
-      ui.boardMode = false; A.parentLogin(); return;
-    }
-    kioskPinSheet('exit'); return true;
+  // ‹ Back: the family login screen. It is already kid-safe, so no PIN.
+  closeBoard() { leaveKiosk(); ui.parent = null; ui.kid = null; scrollTo(0, 0); },
+  kioskAdd() { kioskPinSheet('add'); return true; },
+  kioskParentSignIn() { closeSheet(); leaveKiosk(); A.parentLogin(); },
+  kioskParents() { kioskPinSheet('exit'); return true; },
+  kioskApprove(el) {
+    const i = kioskFind(el.dataset.i); if (!i || i.status !== 'pending') { closeSheet(); loadBoard(); return true; }
+    kioskPinSheet(el.dataset.d === 'reject' ? 'reject' : 'approve', { itemId: i.id, title: i.title, cents: i.cents }); return true;
   },
+  kpPickParent(el) { if (!ui.kp) return true; kpChoose(el.dataset.p); kpRepaintSheet(); return true; },
+  kpBackToPick() { const kp = ui.kp; if (!kp) return true; kp.stage = 'pick'; kp.parent = null; kp.pin = ''; kp.err = ''; kp.len = null; kpRepaintSheet(); return true; },
   kpKey(el) {
-    const kp = ui.kp; if (!kp || kp.busy) return true; const v = el.dataset.v;
+    const kp = ui.kp; if (!kp || kp.busy || kp.stage !== 'pin') return true; const v = el.dataset.v;
     if (v === 'back') kp.pin = kp.pin.slice(0, -1); else if (v === 'ok') { kpSubmit(); return true; }
     else if (/^[0-9]$/.test(v) && kp.pin.length < (kp.len || 6)) { kp.pin += v; kp.err = ''; if (kp.len && kp.pin.length === kp.len) { kpPaint(); kpSubmit(); return true; } }
     kpPaint(); return true;
@@ -3223,7 +3291,7 @@ function render() {
   if (X && ui.screen === 'parent') X.onState();
   syncFeatures(); syncDemoBanner(); if (ui.screen === 'parent' && ui.ptab === 'settings') setTimeout(initRuleTabs, 0);
   if ((ui.ptab === 'chores' || ui.ptab === 'history') && !E.choresOn(S)) ui.ptab = 'overview';
-  if (ui.screen === 'board' && !E.choresOn(S)) { ui.screen = 'home'; ui.boardMode = false; ui.board = null; }
+  if (ui.screen === 'board' && !E.choresOn(S) && !(isReal() && !sess && !choresKnownOff())) leaveKiosk();
   applyEmojiOverrides();
   if (!isReal() && S.chores) E.spawnChores(S);
   const app = $('#app'); const scr = ui.screen; let html;
@@ -3240,7 +3308,7 @@ function render() {
   afterRender();
 }
 
-{ const homeBase = A.home; A.home = function (el) { const r = homeBase.call(A, el); if (ui.screen === 'home' && (ui.boardMode || kitchenOn())) { ui.screen = 'board'; ui.board = null; loadBoard(); } return r; }; }
+{ const homeBase = A.home; A.home = function (el) { const r = homeBase.call(A, el); if (ui.screen === 'home' && kioskSticky()) goKiosk(); return r; }; }
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el || el.matches('input, select, textarea')) return;
   const f = A[el.dataset.act]; if (!f) return; let r;
@@ -3280,13 +3348,17 @@ document.addEventListener('submit', e => {
   Promise.resolve(r).then(() => { persist(); render(); }, err => { if (f.dataset.form === 'createFamily') { const keep = [...f.elements].filter(x => x.name && x.type !== 'submit').map(x => [x.name, x.value]); render(); keep.forEach(([n, v]) => { const el = document.querySelector(`form[data-form="createFamily"] [name="${n}"]`); if (el && !el.value) el.value = v; }); } showErr(err); });
 });
 X = installExt({ A, forms, api, ui, esc, toast, sheet, closeSheet, render, getSess: () => sess, isReal, handleErr, APP_VERSION });
-if (kitchenOn() && ui.screen === 'home') { ui.screen = 'board'; loadBoard(); }
+if (isReal() && dev.deviceToken && ui.screen === 'home' && (kioskFlag() || kitchenOn())) {
+  // a device that was a kiosk comes back as a kiosk: no leftover parent or kid session, straight to the board
+  if (sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} }
+  goKiosk();
+} else if (!isReal() && kitchenOn() && ui.screen === 'home') { ui.screen = 'board'; ui.boardMode = true; }
 if (isReal()) { if (sess && sess.role === 'parent' && remOk() && parentIdleMs() > autoLockMin() * 60000) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} ui.screen = 'home'; } }
 render(); setSync('ok');
 loadFeatures().then(() => { if (ui.screen === 'welcome' || ui.screen === 'parentSignIn' || (ui.screen === 'parent' && ui.ptab === 'settings')) render(); });
 if (isReal()) { if (profiles && profiles.familyName) ui.familyName = profiles.familyName; refreshProfiles(); if (sess) refresh(true); }
 tryPairFromUrl();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refresh(); if (ui.screen === 'board') loadBoard(); } });
 window.addEventListener('focus', () => refresh());
 window.addEventListener('online', () => refresh());
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 45000);
@@ -3297,9 +3369,10 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true }));
 setInterval(() => {
   const idle = Date.now() - lastTouch;
-  if (!(ui.boardMode || kitchenOn())) return;
-  if ((ui.screen === 'kid' || ui.screen === 'pin') && idle > 120000) { A.home(); render(); toast('Locked — tap your name to come back'); }
+  if (!kioskSticky()) return;
+  if ((ui.screen === 'kid' || ui.screen === 'pin') && idle > 120000) { A.home(); render(); toast('Back to the family kiosk'); }
   else if (kitchenOn() && parentIn() && idle > 180000) { A.home(); render(); toast('Signed out to keep things private'); }
+  else if (kitchenOn() && ui.screen === 'home' && idle > 300000) { goKiosk(); render(); }
 }, 5000);
 setInterval(() => { if (ui.screen === 'board' && document.visibilityState === 'visible' && !$('#sheet-root').innerHTML) loadBoard(); }, 20000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js?v=18').catch(() => {});
