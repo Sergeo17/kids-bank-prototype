@@ -1292,7 +1292,7 @@ function kioskTasks(b) {
   (b.kids || []).forEach(k => (k.chores || []).filter(i => !i.open).forEach(i => add(i, k.id)));
   return out.sort((x, y) => (KIOSK_STATE[x.status] - KIOSK_STATE[y.status]) || String(x.title).localeCompare(String(y.title)));
 }
-function kioskCard(i, b, can) {
+function kioskCard(i, b) {
   const byId = Object.fromEntries((b.kids || []).map(k => [k.id, k]));
   const ids = (i.claimers && i.claimers.length ? i.claimers : [i._kid]).filter(Boolean);
   const kids = ids.map(id => byId[id]).filter(Boolean);
@@ -1301,7 +1301,7 @@ function kioskCard(i, b, can) {
   const head = `<div class="kt-m"><b>${esc(i.title)}</b><small>${esc(hint)}</small></div>`;
   let right;
   if (i.status === 'todo') right = `<span class="kt-pay">${fmt(i.cents)}</span><button class="btn primary kt-done" data-act="kioskDone" data-i="${esc(i.id)}" data-k="${esc(i.open ? '' : i._kid)}" aria-label="Done: ${esc(i.title)}, pays ${fmt(i.cents)}">Done</button>`;
-  else if (i.status === 'pending') right = `<span class="kt-who">${who}<span class="kt-st">Waiting for a parent</span></span>${can ? '<span class="kt-acts">' + approveBtns(i) + '</span>' : `<button class="btn kt-undo" data-act="kioskUndo" data-i="${esc(i.id)}" aria-label="Undo: ${esc(i.title)}">Undo</button>`}`;
+  else if (i.status === 'pending') right = `<span class="kt-who">${who}<span class="kt-st">Waiting for a parent</span></span><button class="btn kt-undo" data-act="kioskUndo" data-i="${esc(i.id)}" aria-label="Undo: ${esc(i.title)}">Undo</button>`;
   else right = `<span class="kt-who paid">${who}<span class="kt-st">Paid ${fmt(i.paidTotal != null ? i.paidTotal : i.cents)} ✓</span></span>`;
   return `<li class="kt ${i.status}">${head}<div class="kt-r">${right}</div></li>`;
 }
@@ -1310,12 +1310,14 @@ function boardView() {
   const bits = [];
   if (b && b.familyName) bits.push(esc(b.familyName));
   if (b) bits.push(esc(fmtDayLong(b.today)));
-  const acts = `<button class="btn primary kiosk-add" data-act="kioskAdd">+ Add task</button>${can ? (lock ? '<button class="pill" data-act="home">Lock</button>' : '<button class="pill" data-act="closeBoard">‹ Back</button>') : `${lock ? '' : '<button class="pill" data-act="closeBoard">‹ Back</button>'}<button class="pill" data-act="parentLogin">Parents</button>`}`;
+  // v18 kid-safe kiosk: no approvals here, and leaving to the parent view always needs the parent PIN (or parent sign-in).
+  const exit = can ? '<button class="pill" data-act="kioskExit">‹ Back</button>' : (lock ? '' : '<button class="pill" data-act="closeBoard">‹ Back</button>');
+  const acts = `<button class="btn primary kiosk-add" data-act="kioskAdd">+ Add task</button>${exit}<button class="pill" data-act="kioskParents">Parents</button>`;
   const top = `<header class="kiosk-top"><div class="kiosk-id"><span class="board-brand">Family kiosk</span><h1>Tasks to earn</h1><p>${bits.join(' · ')}</p></div><div class="kiosk-acts">${acts}</div></header>`;
   if (!b) return `<main class="board kiosk">${top}<p class="board-hint">${ui.boardErr ? esc(ui.boardErr) : 'Loading the family kiosk…'}</p></main>`;
   const tasks = kioskTasks(b), waiting = tasks.filter(i => i.status === 'pending').length;
   const sum = [waiting ? plural(waiting, 'task') + ' waiting for a parent' : '', b.earnedTodayCents ? 'Earned today ' + fmt(b.earnedTodayCents) : ''].filter(Boolean).join(' · ');
-  const grid = tasks.length ? `<ul class="kiosk-grid">${tasks.map(i => kioskCard(i, b, can)).join('')}</ul>` : `<p class="board-hint kiosk-empty">No tasks right now. A parent can add one with + Add task.</p>`;
+  const grid = tasks.length ? `<ul class="kiosk-grid">${tasks.map(i => kioskCard(i, b)).join('')}</ul>` : `<p class="board-hint kiosk-empty">No tasks right now. A parent can add one with + Add task.</p>`;
   const mine = !can && (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}: open my bank">${avatar(k)}<b>${esc(k.name)}</b></button>`).join('')}</footer>` : '';
   return `<main class="board kiosk">${top}${sum ? `<p class="kiosk-sum">${sum}</p>` : ''}${grid}${mine}</main>`;
 }
@@ -1348,9 +1350,9 @@ function kpHtml() {
   return `<div class="pin-entry"><div class="dots ${kp.err ? 'shake' : ''} ${kp.busy ? 'busy' : ''}" aria-hidden="true">${dots}</div></div><p class="pin-err" role="status">${esc(kp.err) || '&nbsp;'}</p><div class="keypad">${keys}</div>`;
 }
 const kpPaint = () => { const el = document.querySelector('#sheet-root .kp'); if (el) el.innerHTML = kpHtml(); };
-function kioskPinSheet() {
-  ui.kp = { pin: '', err: '', busy: false, len: kpLen() };
-  sheet(`<div class="sheet-h"><b>Parent PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted kp-note">Enter your PIN to add a task.</p><div class="kp">${kpHtml()}</div>`);
+function kioskPinSheet(purpose = 'add') {
+  ui.kp = { pin: '', err: '', busy: false, len: kpLen(), purpose };
+  sheet(`<div class="sheet-h"><b>Parent PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted kp-note">${purpose === 'exit' ? 'Enter your PIN to open the parent view.' : 'Enter your PIN to add a task.'}</p><div class="kp">${kpHtml()}</div>`);
 }
 function kioskTaskSheet() { sheet('<div class="sheet-h"><b>New task</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>' + choreForm(null, 'kioskTask')); }
 function kioskDrop() { const k = ui.kioskParent; ui.kioskParent = null; ui.kp = null; if (k && k.token) apiCall('logout', { token: k.token }).catch(() => {}); }
@@ -1363,9 +1365,19 @@ async function kpSubmit() {
       ui.kioskParent = { demo: true, name: (S.parents && S.parents[0] && S.parents[0].name) || 'Sergio' };
     } else {
       const res = await apiCall('resumeParent', { args: { rememberToken: rem.token, pin: kp.pin, deviceToken: dev && dev.deviceToken } });
-      ui.kioskParent = { token: res.token, name: res.name };
+      ui.kioskParent = { token: res.token, name: res.name, res };
     }
-    ui.kp = null; kioskTaskSheet();
+    const purpose = kp.purpose; ui.kp = null;
+    if (purpose === 'exit') {
+      // v18 kid-safe kiosk: the right parent PIN opens the parent view (same as a normal parent PIN unlock)
+      const k = ui.kioskParent; ui.kioskParent = null; $('#sheet-root').innerHTML = '';
+      ui.boardMode = false; ui.ptab = 'overview'; ui.pKid = null; scrollTo(0, 0);
+      if (!isReal()) { ui.parent = (S.parents && S.parents[0]) || { id: 'p1', name: (k && k.name) || 'Parent' }; ui.screen = 'parent'; }
+      else if (parentIn()) ui.screen = 'parent';
+      else { await startParentSession(k.res); ui.screen = 'parent'; lastTouchA = 0; touchActive(); }
+      render();
+    }
+    else kioskTaskSheet();
   } catch (e) {
     if (isReal() && e.code === 'reauth') { clearRemember(); closeSheet(); toast(e.message, true); return; }
     kp.busy = false; kp.pin = ''; kp.err = e.message || 'Oops, try again'; kpPaint();
@@ -2425,11 +2437,20 @@ const A = {
   openBoard() { if (!E.choresOn(S)) return; ui.screen = 'board'; ui.boardMode = !parentIn(); ui.board = null; ui.boardErr = ''; loadBoard(); scrollTo(0, 0); },
   closeBoard() { if (parentIn()) { ui.screen = 'parent'; ui.ptab = 'overview'; } else { ui.boardMode = false; ui.screen = 'home'; } scrollTo(0, 0); },
   kioskAdd() {
-    if (parentIn()) { choreSheet(null); return true; }
     if (isReal() && !remOk()) { sheet('<div class="sheet-h"><b>Parents only</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p class="muted">To add tasks from this iPad, a parent signs in once and picks a PIN. After that, the PIN is all it takes.</p><div class="actions"><button class="btn primary" data-act="kioskParentSignIn">Parent sign in</button><button class="btn" data-act="closeSheet">Not now</button></div>'); return true; }
     kioskPinSheet(); return true;
   },
   kioskParentSignIn() { closeSheet(); A.parentLogin(); },
+  kioskParents() { return A.kioskGate('parents'); },
+  kioskExit() { return A.kioskGate('exit'); },
+  kioskGate(purpose) {
+    if (isReal() && !remOk()) {
+      // no parent PIN on this device: the parent sign-in flow, after ending any parent session left open underneath
+      if (parentIn() && sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); try { S = profileState(profiles); } catch (e) {} }
+      ui.boardMode = false; A.parentLogin(); return;
+    }
+    kioskPinSheet('exit'); return true;
+  },
   kpKey(el) {
     const kp = ui.kp; if (!kp || kp.busy) return true; const v = el.dataset.v;
     if (v === 'back') kp.pin = kp.pin.slice(0, -1); else if (v === 'ok') { kpSubmit(); return true; }

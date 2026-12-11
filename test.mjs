@@ -459,3 +459,29 @@ console.log('goal waterfall tests passed');
   E.updateSettings(s, { teamBonusPct: 0, teamBonusOn: false }); assert.deepEqual(E.chorePayout(s, 150, 2).shares, [75, 75]);
   console.log('kiosk together tests passed');
 }
+
+{ // v18 kid-safe kiosk: no Approve / Not yet on the kiosk in any mode; + Add task and leaving to the parent view need the parent PIN
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
+  const card = app.slice(app.indexOf('function kioskCard('), app.indexOf('function boardView('));
+  const view = app.slice(app.indexOf('function boardView('), app.indexOf('// "Who did this?"'));
+  assert.doesNotMatch(card, /approveBtns|choreApprove|choreNo|parentIn|can \?/, 'kiosk cards never render approval controls');
+  assert.match(card, /i\.status === 'pending'\) right = .*Waiting for a parent.*kioskUndo/, 'pending kiosk card: Waiting for a parent + Undo');
+  assert.doesNotMatch(view, /approveBtns|choreApprove|choreNo|data-act="home"|parentLogin/, 'kiosk header has no approval or ungated parent exit');
+  assert.doesNotMatch(view, /can \?[^:]*closeBoard/, 'parent-opened Back never uses the ungated closeBoard');
+  assert.match(view, /can \? '<button class="pill" data-act="kioskExit">/, 'parent-opened Back is PIN-gated');
+  assert.match(view, /data-act="kioskParents">Parents/, 'Parents button is always shown');
+  const add = app.slice(app.indexOf('  kioskAdd() {'), app.indexOf('  kioskParentSignIn()'));
+  assert.doesNotMatch(add, /parentIn\(\)/, '+ Add task never skips the PIN because a parent is signed in');
+  assert.match(add, /kioskPinSheet\(\)/);
+  const gate = app.slice(app.indexOf('  kioskGate(purpose) {'), app.indexOf('  kpKey(el)'));
+  assert.match(gate, /isReal\(\) && !remOk\(\)/, 'no parent PIN on the device: parent sign-in');
+  assert.match(gate, /apiCall\('logout'/, 'a parent session left open underneath is ended before sign-in');
+  assert.match(gate, /kioskPinSheet\('exit'\)/);
+  assert.match(app, /kioskParents\(\) \{ return A\.kioskGate\('parents'\); \}/);
+  assert.match(app, /kioskExit\(\) \{ return A\.kioskGate\('exit'\); \}/);
+  assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
+  assert.match(sw, /centsible-v18-kiosk-safe/);
+  console.log('kiosk safe tests passed');
+}
