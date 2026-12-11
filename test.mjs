@@ -223,7 +223,7 @@ console.log('chart/projection tests passed');
   E.rejectChore(s, it.id, by, 'Under the pillows too'); assert.equal(it.status, 'todo'); assert.equal(it.note, 'Under the pillows too');
   E.completeChore(s, it.id, 'cora');
   assert.throws(() => E.approveChore(s, it.id, by, 99), /amount changed/);
-  const r = E.approveChore(s, it.id, by, 100); assert.equal(r.tx.cents, 100); assert.equal(r.tx.source, 'chore'); assert.match(r.tx.note, /Chore #\d+: Make bed/);
+  const r = E.approveChore(s, it.id, by, 100); assert.equal(r.tx.cents, 100); assert.equal(r.tx.source, 'chore'); assert.match(r.tx.note, /Task #\d+: Make bed/);
   assert.equal(E.balance(s, 'cora', 'spend'), 100);
   assert.throws(() => E.approveChore(s, it.id, by), /already paid/);
   assert.equal(E.balance(s, 'cora', 'spend'), 100);
@@ -244,7 +244,7 @@ console.log('chart/projection tests passed');
   E.skipChore(s, ti.id, by); assert.equal(ti.status, 'skipped'); assert.throws(() => E.completeChore(s, ti.id, 'cora'), /not open/);
   const wi = s.choreItems.find(i => i.choreId === w.id); E.completeChore(s, wi.id, 'amelia'); E.retireChore(s, w.id); assert.equal(wi.status, 'pending'); E.approveChore(s, wi.id, by); assert.equal(E.balance(s, 'amelia', 'save'), 200);
   const board = E.choreBoard(s, {}); assert.equal(board.kids.length, 2); assert.equal(board.kids[0].totals, undefined); assert.equal(board.showTotals, false); // the board never carries balances
-  assert.throws(() => E.updateChore(s, w.id, { cents: 5 }), /retired/);
+  assert.throws(() => E.updateChore(s, w.id, { cents: 5 }), /removed/);
   console.log('chore tests passed');
 }
 { // v18 simple chores: anytime / weekly / daily, either-kid one-tap Done, undo, never missed
@@ -297,6 +297,7 @@ console.log('chart/projection tests passed');
   E.handOver(s, w.id, 'Sergio'); E.handOver(s, w.id, 'Sergio'); assert.equal(E.cashToHandOver(s).length, 0);
   E.undoWithdrawal(s, w.id, 'Sergio'); E.undoWithdrawal(s, w.id, 'Sergio'); assert.equal(E.balance(s, 'cora', 'spend'), 2000);
   E.updateSettings(s, { choreDefaultCents: 150 }); const c = E.createChore(s, { title: 'Dishes', kids: ['cora'], schedule: { kind: 'daily' } }, 'Sergio'); assert.equal(c.cents, 150);
+  const s2 = NS(E.fromYMD(2026, 12, 5)); const d0 = E.createChore(s2, { title: 'Sweep', assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio'); assert.equal(d0.cents, 25, 'new tasks default to $0.25'); assert.equal(E.CHORE_DEFAULT_CENTS, 25);
   console.log('withdrawal tests passed');
 }
 
@@ -367,7 +368,7 @@ console.log('goal waterfall tests passed');
   assert.match(app, /\['chores', '🧹', 'Earn'\]/, 'kid tab labelled Earn');
   assert.match(app, /if \(!E\.choresOn\(S\)\) tabs\.splice\(tabs\.findIndex\(t => t\[0\] === 'chores'\), 1\);/, 'Earn tab only when chores are on');
   assert.match(app, /chores: kidChores/, 'Earn tab renders the kid chores screen');
-  assert.match(app, /No chores right now/, 'empty state');
+  assert.match(app, /No tasks right now/, 'empty state');
   console.log('kid Earn tab tests passed');
 }
 { // v18 kid nav clean: 5 tabs max (no Grow/Stmt), Grow inside Save, clean header, tour + statements in Kid Settings
@@ -389,3 +390,25 @@ console.log('goal waterfall tests passed');
   console.log('kid nav clean tests passed');
 }
 
+
+{ // v18 Earn / tasks: no user-facing "chore(s)", parent Add flow, no Who picker, 25 cent steps
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  for (const bad of ['Your chores', 'Chore name', 'Either kid', 'Log chore', 'Add a chore', 'Manage chores', 'New chore', 'Edit chore', 'Save chore', 'Add chore<', 'Chore saved', 'Chore added', 'Remove chore', 'Chore removed', 'Chore money', 'No chores', "'Chores'", '>Chores<', 'New chores pay', 'from chores', 'log chores', 'Did a chore', 'check off chores'])
+    assert.ok(!app.includes(bad), 'user-facing copy still says: ' + bad);
+  assert.match(app, /featRow\('choresOn', '🧹', 'Earn', 'Tasks kids can do to earn money/, 'Features toggle says Earn');
+  assert.match(app, /\['chores', 'Earn'\]/, 'Money rules tab says Earn');
+  assert.ok(app.includes("'🧹', 'Earn', `New tasks pay"), 'Money rules card says Earn');
+  assert.ok(app.includes('<b>Earn</b></div></div>`'), 'parent Earn header');
+  assert.match(app, /: 'Tasks to earn'\)/, 'kid Earn card heading');
+  assert.match(app, /Earned from tasks today: /, 'kid earned footer');
+  assert.match(app, /<b>Tasks to earn<\/b><button class="pill" data-act="choreAdd">/, 'parent list heading');
+  assert.match(app, /act\.length \? 'Manage tasks' : '\+ Add a task'/, 'parent home buttons');
+  assert.match(app, /openChoreList\(\) \{[^}]*choreSheet\(null\)/, '+ Add a task opens the New task sheet when there are no tasks');
+  const form = app.slice(app.indexOf('function choreForm(c) {'), app.indexOf('function choreSheet(c)'));
+  assert.ok(!form.includes('name="who"') && !form.includes('Who'), 'no Who picker in the task form');
+  assert.match(form, /<label>Task name<\/label>/); assert.match(form, /step="0\.25"/); assert.match(form, /data-act="payStep"/); assert.match(form, /data-act="paySet"/);
+  assert.match(app, /const args = \{ title, cents, assignment: 'open', kids: \[\] \}/, 'every task is open to any kid');
+  assert.equal(E.CHORE_DEFAULT_CENTS, 25);
+  console.log('earn tasks tests passed');
+}

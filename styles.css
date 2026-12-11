@@ -838,3 +838,6 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .sub-top b{font-size:1.05rem;line-height:1.25}
 .sub-top .pill{flex:none}
 
+/* v18 Earn: Pays stepper in 25 cent steps + quick amount chips */
+.pay-step{display:flex;align-items:stretch;gap:8px}.pay-step .stp-b{border:3px solid var(--line);border-radius:16px;width:52px;min-height:48px;height:auto;flex:0 0 auto}.pay-step .amt-in{flex:1;min-width:0}.pay-step .amt-in input{text-align:center;font-weight:800;font-size:1.2rem}
+.pay-chips{display:flex;flex-wrap:nowrap;gap:6px;margin-top:8px}.pay-chips .chip{border:2px solid transparent;padding:7px 0;flex:1 1 0;text-align:center;min-height:36px;font-size:.9rem;cursor:pointer}.pay-chips .chip.on{background:var(--pink);color:#fff;border-color:var(--pink)}
