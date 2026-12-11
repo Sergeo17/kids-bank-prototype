@@ -370,4 +370,22 @@ console.log('goal waterfall tests passed');
   assert.match(app, /No chores right now/, 'empty state');
   console.log('kid Earn tab tests passed');
 }
+{ // v18 kid nav clean: 5 tabs max (no Grow/Stmt), Grow inside Save, clean header, tour + statements in Kid Settings
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const t0 = app.indexOf('const tabs = ['); const tabs = app.slice(t0, app.indexOf('];', t0));
+  assert.deepEqual([...tabs.matchAll(/'([a-z]+)', '[^']*', '([^']+)'/g)].map(m => m[2]), ['Home', 'Spend', 'Save', 'Give', 'Earn']);
+  assert.ok(!app.includes('tabs.many') && !app.includes("' many'"), 'no cramped 7-tab style');
+  assert.match(app, /id === 'save' && ui.tab === 'grow'/, 'Save stays highlighted inside Grow');
+  const shell = app.slice(app.indexOf('function kidShell(inner) {'), app.indexOf('\n}\n', app.indexOf('function kidShell(inner) {')));
+  assert.ok(!shell.includes('startTour') && !shell.includes('su-full') && !shell.includes('Switch user</span>'), 'kid header has no tour icon or Switch user pill');
+  assert.match(shell, /data-act="kidSettings"/);
+  const save = app.slice(app.indexOf('function kidSave(k) {'), app.indexOf('function kidGrow(k) {'));
+  assert.ok(save.indexOf('goals-card') < save.indexOf('grow-entry') && save.indexOf('grow-entry') > 0, 'Grow entry sits under My goals');
+  assert.match(app, /data-act="tab" data-t="save">‹ Save</, 'Grow has a back to Save button');
+  const set = app.slice(app.indexOf('function kidSettingsSheet() {'), app.indexOf('function changePinSheet('));
+  assert.match(set, /data-act="startTour" data-id="kid"/); assert.match(set, /data-act="kidStmts"/);
+  assert.ok(!app.includes('❓ at the top'), 'tour copy no longer points at the removed icon');
+  console.log('kid nav clean tests passed');
+}
 

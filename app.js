@@ -549,11 +549,11 @@ function viewScan() {
   </main>`;
 }
 function kidTabs(k) {
-  const tabs = [['home', '🏠', 'Home'], ['spend', '💸', 'Spend'], ['save', '🌱', 'Save'], ['give', '💛', 'Give'], ['grow', '📈', 'Grow'], ['chores', '🧹', 'Earn'], ['stmts', '📄', 'Stmt']]; // Earn = the kid's chores tab, after the money tabs
+  const tabs = [['home', '🏠', 'Home'], ['spend', '💸', 'Spend'], ['save', '🌱', 'Save'], ['give', '💛', 'Give'], ['chores', '🧹', 'Earn']]; // v18: at most 5 tabs; Grow lives inside Save, Statements inside Kid Settings
   const waiting = E.waitingMoves(S, k.id).filter(m => E.moveReady(S, m)).length;
   if (S.settings.giveOn === false) tabs.splice(3, 1);
   if (!E.choresOn(S)) tabs.splice(tabs.findIndex(t => t[0] === 'chores'), 1);
-  return `<nav class="tabs${tabs.length >= 7 ? ' many' : ''}">${tabs.map(([id, ic, l]) => `<button class="${ui.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}"><span>${ic}</span>${l}${id === 'save' && waiting ? '<em class="badge">!</em>' : ''}</button>`).join('')}</nav>`;
+  return `<nav class="tabs">${tabs.map(([id, ic, l]) => `<button class="${ui.tab === id || (id === 'save' && ui.tab === 'grow') ? 'on' : ''}" data-act="tab" data-t="${id}"><span>${ic}</span>${l}${id === 'save' && waiting ? '<em class="badge">!</em>' : ''}</button>`).join('')}</nav>`;
 }
 /** Easy-to-guess PINs a kid can't pick for themselves (the server checks the same rules). */
 function weakPinClient(p) {
@@ -672,7 +672,7 @@ function kidSettingsSheet() {
   const k = S.kids[ui.kid];
   sheet(`<div class="sheet-h"><b>⚙️ My settings</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
     <div class="set-list"><button type="button" class="set-row" data-act="pickEmoji"><span aria-hidden="true">${avatar(k)}</span><b>Change my picture</b><span class="chev" aria-hidden="true">›</span></button>
-    <button type="button" class="set-row" data-act="changePinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change PIN</b><span class="chev" aria-hidden="true">›</span></button>${X ? X.kidRow() : ''}</div>${themeBlock()}`);
+    <button type="button" class="set-row" data-act="changePinSheet"><span class="set-ic" aria-hidden="true">🔑</span><b>Change PIN</b><span class="chev" aria-hidden="true">›</span></button>${X ? X.kidRow() : ''}</div>${themeBlock()}<div class="set-list set-more"><button type="button" class="set-row" data-act="startTour" data-id="kid"><span class="set-ic" aria-hidden="true">🧭</span><b>Take the tour</b><span class="chev" aria-hidden="true">›</span></button><button type="button" class="set-row" data-act="kidStmts"><span class="set-ic" aria-hidden="true">📄</span><b>Statements</b><span class="chev" aria-hidden="true">›</span></button></div>`);
 }
 function changePinSheet() {
   sheet(`<div class="sheet-h"><button class="back" data-act="kidSettings" aria-label="Back">‹</button><b>🔑 Change PIN</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
@@ -698,7 +698,7 @@ function kidShell(inner) {
   const board = ui.boardMode || kitchenOn();
   return `<div class="shell kid" style="--c:${k.color}"><header class="top kid-top">
     <div class="top-id"><button class="who-btn" data-act="switchUser" data-tour="k-who" aria-label="${esc(k.name)}. Switch user">${avatar(k)}<b>${esc(k.name)} <span aria-hidden="true">▾</span></b></button></div>
-    <div class="top-actions"><button class="pill icon-btn tour-btn" data-act="startTour" data-id="kid" aria-label="Take the tour">❓</button><button class="pill icon-btn" data-act="kidSettings" aria-label="Settings">⚙️</button><button class="pill switch-user" data-act="${board ? 'home' : 'switchUser'}"${board ? '' : ' aria-label="Switch user"'}>${board ? 'Done' : '<span class="su-full">Switch user</span><span class="su-short">Switch</span>'}</button></div>
+    <div class="top-actions"><button class="pill icon-btn" data-act="kidSettings" aria-label="Settings">⚙️</button>${board ? '<button class="pill switch-user" data-act="home">Done</button>' : ''}</div>
   </header>
   <div class="content">${inner}</div>
   ${kidTabs(k)}</div>`;
@@ -827,6 +827,7 @@ function kidSave(k) {
   const earned = E.interestEarned(S, k.id, 'save');
   return `<section class="hero save" data-tour="k-savehero"><small>🌱 Save</small><div class="big">${fmt(sv)}</div><p class="quiet rate-line">Earning ${E.teaserActive(S, k.id) ? moRate(E.saveRateBps(S, k.id)) + ' · ⭐ super interest' : `<b>${yr(E.saveRateBps(S, k.id))} a year</b>`}${sv > 0 ? ` · about ${cNice(E.saveInterestFor(S, k.id, sv))} this month` : ''}</p>${earned ? `<p class="quiet">Interest so far ${fmt(earned)}</p>` : ''}</section>
   <section class="card goals-card"><div class="card-h"><b>🎯 ${peek ? 'Goals' : 'My goals'}</b>${peek ? '' : '<button class="pill" data-act="newGoal">+ New goal</button>'}</div>${goals || `<ul class="goals"><li class="empty">${peek ? 'No goals yet' : 'Pick something to save for!'}</li></ul>`}</section>
+  <button type="button" class="grow-entry" data-act="openGrow" data-tour="k-grow"><span class="ge-ic" aria-hidden="true">📈</span><span class="ge-copy"><b>${peek ? 'See how ' + esc(k.name) + '’s savings grow' : 'See how your savings grow'}</b><small>Try saving more and watch it grow over time</small></span><span class="chev" aria-hidden="true">›</span></button>
   ${moves.length ? `<section class="card"><div class="card-h"><b>Moving money out</b></div><ul class="moves">${mv}</ul></section>` : ''}
   ${peek ? '' : `<div class="actions"><button class="btn primary" data-act="askMove" ${E.movableSave(S, k.id) <= 0 ? 'disabled' : ''}>⏳ Ask to move to Spend</button></div>
   ${S.settings.lockupOn === false || !S.settings.coolingDays ? '<p class="fine">You can move money from Save to Spend any time.</p>' : `<p class="fine" data-tour="k-lockup">Taking money out of Save needs a ${S.settings.coolingDays}-day wait so we don't buy on impulse. After the wait, you decide: move it or keep saving.</p>`}`}
@@ -952,7 +953,7 @@ function kidGrow(k) {
   const yours = peek ? esc(k.name) + "'s" : 'your';
   const extraVal = extra ? (extra / 100).toFixed(2) : '';
   const chips = [0, 100, 200, 500, 1000].map(c => `<button type="button" class="chip-btn${extra === c ? ' on' : ''}" data-act="projExtraChip" data-v="${c}">${c === 0 ? 'None' : fmt(c)}</button>`).join('');
-  return `<h2 class="h2">🔮 ${peek ? 'What will ' + esc(k.name) + "'s money grow to?" : 'What will my money grow to?'}</h2>
+  return `<div class="sub-top"><button type="button" class="pill" data-act="tab" data-t="save">‹ Save</button><b>🔮 ${peek ? 'What will ' + esc(k.name) + "'s money grow to?" : 'What will my money grow to?'}</b></div>
   <section class="card grow-card">
     <label class="l" for="grow-save">Each ${dow}, how much of ${yours} <b>${fmt(allow)}</b> allowance goes to Save?</label>
     <p class="grow-amt" id="grow-save-amt"><b>${fmt(wSave)}</b> to Save</p>
@@ -976,7 +977,7 @@ function kidGrow(k) {
 function kidStmts(k) {
   if (ui.stmt) return viewStatement(k, ui.stmt);
   const rows = E.statementMonths(S, k.id).map(key => { const st = E.statement(S, k.id, key); return `<button class="stmt-row" data-act="openStmt" data-key="${key}"><span class="tx-ic">📄</span><div class="tx-m"><b>${E.monthLabel(key)}</b><small>${st.partial ? 'Month so far' : 'Ready to read'} · interest ${fmt(st.total.interest)}</small></div><span class="amt">${fmt(st.total.closing)}</span></button>`; }).join('');
-  return `<h2 class="h2">📄 ${parentPeek() ? esc(k.name) + "'s statements" : 'My statements'}</h2><p class="muted">A new one shows up every month. Tap one to read it.</p><div class="stmt-list">${rows}</div>`;
+  return `${parentPeek() ? '' : '<div class="sub-top"><button type="button" class="pill" data-act="kidSettingsBack">‹ Settings</button></div>'}<h2 class="h2">📄 ${parentPeek() ? esc(k.name) + "'s statements" : 'My statements'}</h2><p class="muted">A new one shows up every month. Tap one to read it.</p><div class="stmt-list">${rows}</div>`;
 }
 function viewStatement(k, key) {
   const st = E.statement(S, k.id, key);
@@ -1355,7 +1356,7 @@ const KID_STEPS = [
   { sel: '[data-tour=k-charities]', tab: 'give', title: 'Pick a place to give', get text() { return "Tap a card to learn what they do. " + kidWhoCap() + " says yes and sends your gift. Then you'll see “Your gift was delivered 💛”."; }, when: () => S.settings.giveOn !== false },
   { sel: '[data-act=tab][data-t=chores]', tab: 'home', title: '🧹 Earn', text: "Chores live in the Earn tab at the bottom. Did a chore? Tap Done. A parent checks it, and you get paid!", when: () => E.choresOn(S) && kidChoreItems(ui.kid).length > 0 },
   { sel: '[data-tour=k-allow]', tab: 'home', title: '💵 Allowance', text: "Your allowance shows up every week. You choose how much goes to Save and how much to Spend." },
-  { tab: 'home', title: "That's it! 🎉", text: "Tap the ❓ at the top any time to see this again." },
+  { tab: 'home', title: "That's it! 🎉", text: "See this again any time from ⚙️ Settings → Take the tour." },
 ];
 const tourSeenLocal = id => { const m = getJSON(TOUR_KEY) || {}; return !!(m[id] || m.__all); };
 const tourKeyFor = role => role === 'kid' ? 'kid:' + ui.kid : 'parent:' + (ui.parent && ui.parent.id);
@@ -1486,7 +1487,7 @@ function maybeAutoTour() {
   tourTimer = setTimeout(() => { tourTimer = null; if (!ui.tour && !tourBlocked() && ((role === 'kid' && ui.screen === 'kid' && ui.tab === 'home') || (role === 'parent' && ui.screen === 'parent' && ui.ptab === 'overview' && !ui.pKid)) && !tourSeen(role)) startTour(role); }, 600);
 }
 function tourCard() {
-  return `<section class="card"><div class="card-h"><b>Take the tour</b></div><p class="muted">A quick walk through the screens. Kids have their own tour with the ❓ button.</p><button class="btn wide" data-act="startTour" data-id="parent">🧭 Take the tour</button></section>`;
+  return `<section class="card"><div class="card-h"><b>Take the tour</b></div><p class="muted">A quick walk through the screens. Kids can replay theirs from ⚙️ Settings → Take the tour.</p><button class="btn wide" data-act="startTour" data-id="parent">🧭 Take the tour</button></section>`;
 }
 function showPayConfirm() {
   const pc = ui.payConfirm; if (!pc) return;
@@ -1530,8 +1531,8 @@ function pKidTools(k) {
 function pKidDetail(k) {
   const tab = ui.tab || 'home';
   if (ui.pPreview) {
-    const body = (tab === 'give' && ui.charity ? kidCharityDetail(k) : ({ home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, stmts: kidStmts }[tab] || kidHome)(k));
-    return `<p class="preview-banner" role="note"><span>👀 You are looking at ${esc(k.name)}’s screen (preview).</span><button type="button" class="pill" data-act="pAdmin">Back to parent view</button></p><div class="preview-frame" aria-label="Preview of ${esc(k.name)}’s screen">${body}</div>`;
+    const body = (tab === 'give' && ui.charity ? kidCharityDetail(k) : ({ home: kidHome, spend: kidSpend, save: kidSave, give: kidGive, grow: kidGrow, chores: kidChores, stmts: kidStmts }[tab] || kidHome)(k));
+    return `<p class="preview-banner" role="note"><span>👀 You are looking at ${esc(k.name)}’s screen (preview).</span>${tab === 'stmts' ? '' : '<button type="button" class="pill" data-act="kidStmts">📄 Statements</button>'}<button type="button" class="pill" data-act="pAdmin">Back to parent view</button></p><div class="preview-frame" aria-label="Preview of ${esc(k.name)}’s screen">${body}</div>`;
   }
   return pKidAdmin(k);
 }
@@ -2437,6 +2438,9 @@ const A = {
   tab(el) { ui.tab = el.dataset.t; ui.stmt = null; ui.charity = null; scrollTo(0, 0); },
   ptab(el) { ui.ptab = el.dataset.t; scrollTo(0, 0); },
   kidSettings() { kidSettingsSheet(); return true; },
+  openGrow() { ui.tab = 'grow'; ui.stmt = null; scrollTo(0, 0); },
+  kidStmts() { closeSheet(); ui.tab = 'stmts'; ui.stmt = null; scrollTo(0, 0); },
+  kidSettingsBack() { ui.tab = 'home'; ui.stmt = null; scrollTo(0, 0); setTimeout(kidSettingsSheet, 0); },
   changePinSheet() { changePinSheet(); return true; },
   async dismissNotices() { const r = await api('dismissNotices'); if (r.state) S = r.state; },
   pMoveMoney(el) { moveSheetP(el.dataset.k || ui.pKid); return true; },
