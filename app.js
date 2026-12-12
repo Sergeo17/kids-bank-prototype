@@ -636,6 +636,18 @@ function switchUserSheet() {
   sheet(`<div class="sheet-h"><b>${fromKid ? 'Who’s using Centsible?' : 'Hand to a kid'}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
     <p class="muted">${fromKid ? 'Tap your name. Everyone types their own PIN.' : 'Pick a kid. They type their own PIN. To come back, tap your name and type your PIN — you never need to sign out.'}</p>${whoGrid(true, fromKid)}`);
 }
+/** v18: tapping the parent's name opens this menu (like the kid name tap). Lock is always first and always ends the parent session. */
+function parentMenuSheet() {
+  const real = isReal(), on = remOk();
+  const lockSub = real && on ? 'Back to the lock screen. Your PIN opens the parent view again.' : 'Back to “Who’s using Centsible?” with the Family kiosk. A parent signs in again to come back.';
+  sheet(`<div class="sheet-h"><b>${esc((ui.parent && ui.parent.name) || 'Parent')}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+  <div class="set-list pm-list">
+  <button type="button" class="set-row pm-lock" data-act="parentLock"><span class="set-ic" aria-hidden="true">🔒</span><span class="pm-t"><b>Lock</b><small>${lockSub}</small></span><span class="chev" aria-hidden="true">›</span></button>
+  <button type="button" class="set-row" data-act="parentHandKid"><span class="set-ic" aria-hidden="true">🧒</span><span class="pm-t"><b>Hand to a kid</b><small>Pick a kid. They type their own PIN.</small></span><span class="chev" aria-hidden="true">›</span></button>
+  ${real && !on ? '<button type="button" class="set-row" data-act="rememberNow"><span class="set-ic" aria-hidden="true">📌</span><span class="pm-t"><b>Remember this device</b><small>Open the parent view with just your PIN next time.</small></span><span class="chev" aria-hidden="true">›</span></button>' : ''}
+  ${real ? '<button type="button" class="set-row" data-act="signOutDeviceAsk"><span class="set-ic" aria-hidden="true">🚪</span><span class="pm-t"><b>Sign out of this device</b></span><span class="chev" aria-hidden="true">›</span></button>' : ''}
+  </div>`);
+}
 function rememberSheet() {
   const has = !!(S.parentPin && S.parentPin.set);
   sheet(`<div class="sheet-h"><b>🔒 Stay signed in here?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
@@ -1125,7 +1137,7 @@ function parentShell(inner) {
     style = ` style="--c:${peekKid.color}"`;
     tabs = kidTabs(peekKid);
   } else {
-    head = `<div class="top-id"><div class="top-title"><span class="avatar" style="--c:#1c5e66">${ui.parent.emoji}</span><b>Hi ${esc(ui.parent.name)}!</b></div></div><div class="top-actions"><button class="pill switch-kids" data-act="switchUser">Kid view</button></div>`;
+    head = `<div class="top-id"><button type="button" class="who-btn parent-who" data-act="parentMenu" aria-haspopup="dialog" aria-label="Hi ${esc(ui.parent.name)}! Open your menu to lock or switch">${`<span class="avatar" style="--c:#1c5e66">${ui.parent.emoji}</span>`}<b>Hi ${esc(ui.parent.name)}! <span aria-hidden="true">▾</span></b></button></div><div class="top-actions"><button class="pill switch-kids" data-act="switchUser">Kid view</button></div>`;
   }
   return `<div class="shell parent${onSet ? ' on-settings' : ''}${peekKid ? (ui.pPreview ? ' peek' : ' padmin') : ''}"${style}><header class="top parent-top">${head}</header>
   <div class="content">${inner}</div>${tabs}</div>`;
@@ -2915,6 +2927,18 @@ const A = {
   demoMenu() { return settingsMenu(); },
   settingsMenu() { return settingsMenu(); },
   switchUser() { switchUserSheet(); return true; },
+  parentMenu() { if (ui.screen !== 'parent') return true; parentMenuSheet(); return true; },
+  parentHandKid() { switchUserSheet(); return true; },
+  /** Menu Lock: always ends the parent session on the server too. Remembered: same as Lock now, then the PIN unlock screen. Not remembered: keep the pairing, land on the family login (kiosk card). */
+  parentLock() {
+    closeSheet();
+    if (!isReal()) { ui.parent = null; ui.pKid = null; ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; render(); return true; }
+    if (!sess || sess.role !== 'parent') { ui.screen = 'home'; render(); return true; }
+    const remembered = remOk();
+    lockNow('');
+    if (remembered && ui.screen === 'home') { ui.screen = 'parentCode'; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null; render(); }
+    return true;
+  },
   pickWho(el) { closeSheet(); A.home(); A.pickKid(el); },
   pickWhoParent(el) {
     closeSheet();

@@ -952,3 +952,8 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .home:has(.kiosk-enter) .kiosk-enter{margin-top:12px;padding:12px 18px}
 .home:has(.kiosk-enter) .hint{margin-top:14px}
 }
+
+/* v18: parent name menu (tap the name to lock) */
+.who-btn.parent-who{max-width:min(100%,420px)}
+.pm-list{margin-top:6px}.pm-list .pm-t{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}.pm-list .pm-t b{flex:none}.pm-list .pm-t small{color:var(--muted);font-weight:600;font-size:.82rem;line-height:1.25}
+.pm-list .pm-lock{border-color:var(--teal,#1c5e66);border-width:3px}.pm-list .pm-lock b{color:var(--teal,#1c5e66);font-size:1.1rem}

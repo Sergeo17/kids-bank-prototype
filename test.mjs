@@ -476,7 +476,7 @@ console.log('goal waterfall tests passed');
   assert.match(add, /kioskPinSheet\('add'\)/);
   assert.match(app, /kioskParents\(\) \{ kioskPinSheet\('exit'\); return true; \}/, 'Parents asks for a parent PIN');
   assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
-  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay)/);
+  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu)/);
   console.log('kiosk safe tests passed');
 }
 
@@ -495,7 +495,7 @@ console.log('goal waterfall tests passed');
   assert.match(hv, /together/); assert.match(hv, /'Waiting'/); assert.match(hv, /'Not yet'/); assert.match(hv, /'Paid ✓'/);
   assert.doesNotMatch(hv, /choreApprove|approveBtns/, 'history has no approval controls');
   assert.match(eng, /it\.doneAt = Date\.now\(\)/); assert.match(eng, /it\.decidedAt = Date\.now\(\)/);
-  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay)/);
+  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu)/);
   // engine: timestamps recorded
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -522,7 +522,7 @@ console.log('goal waterfall tests passed');
   assert.doesNotMatch(kp, /choreApprove|choreNo/, 'kiosk edit panel never approves without a PIN'); assert.match(kp, /kioskApprove[^>]*data-d=[^>]*>Parent: Approve/, 'quiet Parent: Approve (PIN)');
   assert.match(kp, /We both did it/);
   assert.match(eng, /export function reassignChore/);
-  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay)/);
+  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu)/);
   // engine
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -585,4 +585,24 @@ console.log('goal waterfall tests passed');
   s.today += 2; // Sunday: allowance day, everything resets
   assert.equal(E.earnedThisWeek(s, 'cora').cents, 0, 'resets at the start of allowance day');
   console.log('kiosk stays, parent picker and earned-this-week tests passed');
+}
+
+{ // v18: parent name menu (tap the name to lock)
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
+  const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
+  assert.match(sw, /centsible-v18-parent-menu/);
+  const shell = fn('function parentShell(', 'function parentOverview');
+  assert.match(shell, /class="who-btn parent-who" data-act="parentMenu"[\s\S]*▾/, 'parent name is a button with a chevron');
+  const menu = fn('function parentMenuSheet()', 'function rememberSheet()');
+  assert.ok(menu.indexOf('parentLock') < menu.indexOf('parentHandKid'), 'Lock first');
+  assert.match(menu, /real && !on \? '<button[^>]*data-act="rememberNow"/, 'Remember this device only when not remembered');
+  assert.match(menu, /real \? '<button[^>]*data-act="signOutDeviceAsk"/, 'Sign out uses the existing confirm');
+  const lock = fn('  parentLock() {', '  async signOutAll');
+  assert.match(lock, /lockNow\(''\)/, 'Lock ends the parent session via lockNow (server logout, saved session cleared)');
+  assert.match(lock, /remembered && ui\.screen === 'home'\) \{ ui\.screen = 'parentCode'/, 'remembered: PIN unlock');
+  assert.match(fn('function lockNow(', 'function checkAutoLock'), /apiCall\('logout'/, 'lockNow logs the session out on the server');
+  assert.match(app, /data-act="lockNowBtn"/, 'Settings card keeps Lock now');
+  console.log('parent name menu tests passed');
 }
