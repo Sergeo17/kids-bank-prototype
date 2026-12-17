@@ -974,7 +974,7 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .star-kids{display:flex;gap:8px;flex-wrap:wrap}
 .star-kid{display:flex;align-items:center;gap:6px;border:2px solid var(--line);border-radius:99px;padding:6px 12px 6px 6px;cursor:pointer;min-height:44px}
 .star-kid input{position:absolute;opacity:0}.star-kid:has(input:checked){border-color:var(--c);background:color-mix(in srgb, var(--c) 12%, white)}
-.star-presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.star-presets .chip-btn.on{border-color:#c9a227;background:#faf4e1}
+.star-presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.star-presets .chip-btn.on{border-color:#c9a227;background:#f6e7b0;color:#5a4a12}
 .star-form input[name=reason]{width:100%}
 .star-row{display:flex;align-items:center;gap:8px}.star-row .tx-m{flex:1;min-width:0}.star-row.is-undone .tx-m b{text-decoration:line-through;color:var(--muted)}
 .star-st{font-size:.78rem;font-weight:700;color:#2e7d4f;white-space:nowrap}.star-st.bonus{color:#8a7a45}.star-st.undone{color:var(--muted)}
