@@ -416,7 +416,7 @@ console.log('goal waterfall tests passed');
 { // v18 kiosk mode: tasks first, "Who did this?", parent PIN for + Add task, no chores wording
   const fs = await import('node:fs');
   const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
-  const view = app.slice(app.indexOf('const KIOSK_STATE'), app.indexOf('// ---------- tours'));
+  const view = app.slice(app.indexOf('const KIOSK_STATE'), app.indexOf('// ---------- tours')).split('// ---------- v18 spot reward stars')[0].replace(/bonus: r\.bonus/g, '').replace(/\(out\.bonus \? ' \(bonus star\)' : ''\)/g, ''); // star bonus labels are separate
   for (const bad of ['Tap your name to check off', 'Waiting for approval<', 'grab it']) assert.ok(!view.includes(bad), 'old board copy: ' + bad);
   for (const want of ['Family kiosk', 'Tasks to earn', '+ Add task', 'data-act="kioskDone"', 'data-act="kioskUndo"', 'Waiting for a parent', 'Open my bank', 'No tasks right now']) assert.ok(view.includes(want), 'kiosk view has: ' + want);
   assert.match(app, /Who did this\?/); assert.match(app, /data-act="kioskPick"/);
@@ -440,7 +440,7 @@ console.log('goal waterfall tests passed');
   const who = app.slice(app.indexOf('function kioskWhoSheet('), app.indexOf('// ---------- v18: Undo is tucked away'));
   assert.match(who, /We both did it/); assert.match(who, /We all did it/); assert.match(who, /data-act="kioskPickBoth"/);
   assert.doesNotMatch(who.replace(/\/\/[^\n]*/g, ''), /bonus/i, 'the picker never mentions a bonus');
-  const view = app.slice(app.indexOf('const KIOSK_STATE'), app.indexOf('// ---------- tours'));
+  const view = app.slice(app.indexOf('const KIOSK_STATE'), app.indexOf('// ---------- tours')).split('// ---------- v18 spot reward stars')[0].replace(/bonus: r\.bonus/g, '').replace(/\(out\.bonus \? ' \(bonus star\)' : ''\)/g, ''); // star bonus labels are separate
   assert.doesNotMatch(view.replace(/\/\/[^\n]*/g, ''), /bonus/i, 'the kiosk board never mentions a bonus');
   assert.doesNotMatch(app, /together \+' \+ b\.teamBonus/, 'no bonus advertised on the old grab sheet');
   assert.match(app, /name="g"|'teamBonus'/, 'bonus setting exists');
@@ -476,7 +476,7 @@ console.log('goal waterfall tests passed');
   assert.match(add, /kioskPinSheet\('add'\)/);
   assert.match(app, /kioskParents\(\) \{ kioskPinSheet\('exit'\); return true; \}/, 'Parents asks for a parent PIN');
   assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
-  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu)/);
+  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu|stars)/);
   console.log('kiosk safe tests passed');
 }
 
@@ -495,7 +495,7 @@ console.log('goal waterfall tests passed');
   assert.match(hv, /together/); assert.match(hv, /'Waiting'/); assert.match(hv, /'Not yet'/); assert.match(hv, /'Paid ✓'/);
   assert.doesNotMatch(hv, /choreApprove|approveBtns/, 'history has no approval controls');
   assert.match(eng, /it\.doneAt = Date\.now\(\)/); assert.match(eng, /it\.decidedAt = Date\.now\(\)/);
-  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu)/);
+  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu|stars)/);
   // engine: timestamps recorded
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -522,7 +522,7 @@ console.log('goal waterfall tests passed');
   assert.doesNotMatch(kp, /choreApprove|choreNo/, 'kiosk edit panel never approves without a PIN'); assert.match(kp, /kioskApprove[^>]*data-d=[^>]*>Parent: Approve/, 'quiet Parent: Approve (PIN)');
   assert.match(kp, /We both did it/);
   assert.match(eng, /export function reassignChore/);
-  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu)/);
+  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu|stars)/);
   // engine
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -592,7 +592,7 @@ console.log('goal waterfall tests passed');
   const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
-  assert.match(sw, /centsible-v18-parent-menu/);
+  assert.match(sw, /centsible-v18-stars/);
   const shell = fn('function parentShell(', 'function parentOverview');
   assert.match(shell, /class="who-btn parent-who" data-act="parentMenu"[\s\S]*▾/, 'parent name is a button with a chevron');
   const menu = fn('function parentMenuSheet()', 'function rememberSheet()');
@@ -605,4 +605,30 @@ console.log('goal waterfall tests passed');
   assert.match(fn('function lockNow(', 'function checkAutoLock'), /apiCall\('logout'/, 'lockNow logs the session out on the server');
   assert.match(app, /data-act="lockNowBtn"/, 'Settings card keeps Lock now');
   console.log('parent name menu tests passed');
+}
+{ // v18: spot reward stars
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const E2 = await import('./engine.js');
+  const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
+  // kiosk: kid names with weekly star counts, and Give a star, without hiding tasks
+  const foot = app.slice(app.indexOf('<footer class="kiosk-foot">'), app.indexOf('</footer>', app.indexOf('<footer class="kiosk-foot">')));
+  assert.match(foot, /kc-stars/, 'kiosk shows weekly star counts by kid name');
+  assert.match(foot, /data-act="kioskStar"/, 'kiosk has Give a star');
+  assert.match(foot, /esc\(k\.name\)/, 'kiosk still shows kid names');
+  // kiosk grant: form first, then the parent picker + PIN, one-shot kioskGrantStar, no parent session
+  assert.match(fn('function starGrantSheet(', 'function parentStarsCard'), /kioskStarNext/, 'kiosk grant form goes on to the parent PIN');
+  const kp = fn('async function kpSubmit()', 'const res = isReal()');
+  assert.match(kp, /purpose === 'star'[\s\S]*apiCall\('kioskGrantStar'/, 'kiosk star uses the one-shot action');
+  assert.ok(!/purpose === 'star'[\s\S]*kioskParentLogin/.test(kp.slice(kp.indexOf("purpose === 'star'"), kp.indexOf("purpose === 'approve'"))), 'kiosk star opens no parent session');
+  // kid-safe: grant/undo buttons only act on the parent screen; kids get no undo in the ledger
+  assert.match(app, /starGrant\(el\) \{ if \(ui\.screen !== 'parent'\) return true;/, 'grant only from the parent screen');
+  assert.match(app, /async starUndo\(el\) \{ if \(ui\.screen !== 'parent'\) return true;/, 'undo only from the parent screen');
+  assert.match(fn('function starLedgerList(', 'function starHistorySheet'), /parent && !x\.undone \? `<button[^`]*starUndoAsk/, 'undo only in the parent ledger');
+  assert.deepEqual([...E2.STAR_PRESETS], ['Being kind to your sister', 'Avoiding a fight', 'Being super helpful'], 'presets');
+  // engine: 5 count, 6th is bonus; weekly value $1-$5
+  assert.equal(E2.STARS_PAID_PER_WEEK, 5);
+  assert.deepEqual(E2.SETTING_LIMITS.starWeekCents, [100, 500], 'weekly star value $1-$5');
+  assert.ok(!/chore/i.test(fn('// ---------- v18 spot reward stars', 'const A = {').replace(/kidChores|Chores|chore-list/g, '')), 'star copy never says chores');
+  console.log('stars tests passed');
 }

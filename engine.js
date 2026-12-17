@@ -98,7 +98,7 @@ export const enrichCharity = (c) => {
 };
 export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 200, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
   // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
-  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, perKidAllowance: false, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 25 });
+  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, perKidAllowance: false, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 25, starWeekCents: 500 });
 
 export function newState(today) {
   return {
@@ -346,7 +346,7 @@ export function earnedThisWeek(s, kid) {
 }
 export const nextAllowanceDay = s => { let d = s.today + 1; while (dow(d) !== s.settings.allowanceDow) d++; return d; };
 
-export const SETTING_LIMITS = { allowanceCents: [0, 50000], allowanceDow: [0, 6], allowanceHour: [0, 23], spendAprBps: [0, 3000], saveTeaserBps: [0, 2000], saveAfterBps: [0, 2000], teaserCapCents: [0, 10000000], coolingDays: [0, 90], matchBps: [0, 50000], matchCapCents: [0, 1000000], teamBonusPct: [0, 100], choreDefaultCents: [1, 50000] };
+export const SETTING_LIMITS = { allowanceCents: [0, 50000], allowanceDow: [0, 6], allowanceHour: [0, 23], spendAprBps: [0, 3000], saveTeaserBps: [0, 2000], saveAfterBps: [0, 2000], teaserCapCents: [0, 10000000], coolingDays: [0, 90], matchBps: [0, 50000], matchCapCents: [0, 1000000], teamBonusPct: [0, 100], choreDefaultCents: [1, 50000], starWeekCents: [100, 500] };
 export function validateSettings(n, kids) {
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     if (!Number.isInteger(n[k]) || n[k] < lo || n[k] > hi) err('Check “' + k + '”: it should be a whole number from ' + lo + ' to ' + hi + '.');
@@ -393,6 +393,7 @@ export function advanceDay(s) {
     }
   }
   if (dow(d) === s.settings.allowanceDow) {
+    ev.push(...settleStars(s)); // star rewards for the week that just ended
     for (const kid of s.kidOrder) {
       if (allowanceFor(s, kid) <= 0) continue;
       const sp = allowanceSplit(s, kid);
@@ -933,7 +934,7 @@ function cleanChore(s, a, base) {
 }
 export function createChore(s, a, by) {
   needChores(s);
-  s.chores = s.chores || []; s.choreItems = s.choreItems || [];
+  s.chores = s.chores || []; s.choreItems = s.choreItems || []; s.stars = s.stars || [];
   if (s.chores.filter(c => c.status === 'active').length >= CHORE_LIMITS.maxActive) err('That is a lot of tasks! Remove one first (up to ' + CHORE_LIMITS.maxActive + ').');
   const o = cleanChore(s, a, null);
   const c = { id: id(s), status: 'active', startDay: s.today, createdBy: by || '', createdDay: s.today, ...o };
@@ -1146,7 +1147,7 @@ export function choreBoard(s) {
     const k = s.kids[kid], mine = mineOf(kid);
     return { id: kid, name: k.name, emoji: k.emoji, color: k.color, chores: mine,
       counts: { todo: mine.filter(i => i.status === 'todo').length, pending: mine.filter(i => i.status === 'pending').length, done: mine.filter(i => i.status === 'approved').length, total: mine.filter(i => i.status !== 'skipped' && i.status !== 'cancelled').length },
-      earnedTodayCents: earned(kid, s.today), earnedWeekCents: earned(kid, wk), earnedAllowWeekCents: earned(kid, awk) };
+      earnedTodayCents: earned(kid, s.today), earnedWeekCents: earned(kid, wk), earnedAllowWeekCents: earned(kid, awk), starsWeek: starWeek(s, kid).count };
   });
   const openChores = items.filter(i => i.open && i.status !== 'skipped' && i.status !== 'cancelled').sort(byTitle).map(dec);
   const upForGrabs = openChores.filter(i => i.status === 'todo' && !i.claimers.length);
@@ -1155,6 +1156,88 @@ export function choreBoard(s) {
   return { today: s.today, todayDate: ymdOfDay(s.today), dow: dow(s.today), weekStartDay: wk, showTotals: false,
     teamBonus: { on: bonusOn, pct }, kids, upForGrabs, openChores, pendingCount: approvals.length, approvals,
     earnedTodayCents: sum(k => earned(k, s.today)), earnedWeekCents: sum(k => earned(k, wk)), suggestions: CHORE_SUGGESTIONS };
+}
+
+// ---- Spot reward stars (v18) -----------------------------------------------------
+// A parent gives a kid a star for doing something great. Stars belong to the allowance week they were given in
+// (allowanceDow, Sunday if unset). The first STARS_PAID_PER_WEEK stars per kid per week count toward dollars; later ones
+// are bonus recognition (shown, no dollars). The week's star dollars are paid on the next allowance day, into Spend.
+export const STARS_PAID_PER_WEEK = 5;
+export const STAR_PRESETS = ['Being kind to your sister', 'Avoiding a fight', 'Being super helpful'];
+export const starWeekCents = s => { const v = s.settings && s.settings.starWeekCents; return Number.isInteger(v) && v >= 100 && v <= 500 ? v : 500; };
+export const starUnitCents = s => Math.round(starWeekCents(s) / STARS_PAID_PER_WEEK);
+const starWeekOf = (s, day) => { const a = s.settings && Number.isInteger(s.settings.allowanceDow) ? s.settings.allowanceDow : 0; return day - ((dow(day) - a + 7) % 7); };
+const liveStars = (s, kid, wk) => (s.stars || []).filter(x => x.kid === kid && x.weekStart === wk && !x.undone).sort((a, b) => (a.at - b.at) || String(a.id).localeCompare(String(b.id)));
+const newStarId = s => { s.starSeq = (s.starSeq || 0) + 1; return 'star-' + Date.now().toString(36) + '-' + s.starSeq + '-' + Math.random().toString(36).slice(2, 8); };
+/** Give one star. by = parent name. */
+export function grantStar(s, { kid, reason, by, source } = {}) {
+  if (!s.kids[kid]) err('Pick a kid.');
+  const r = String(reason ?? '').trim().replace(/\s+/g, ' ');
+  if (!r) err('Write why, or pick one of the ideas.');
+  if (r.length > 80) err('Keep the reason short (80 letters or fewer).');
+  s.stars = s.stars || [];
+  const wk = allowanceWeekStart(s), before = liveStars(s, kid, wk).length;
+  const st = { id: newStarId(s), kid, reason: r, by: by || '', day: s.today, at: Date.now(), weekStart: wk, source: source === 'kiosk' ? 'kiosk' : 'parent', undone: false, settled: false, paidCents: 0 };
+  s.stars.push(st);
+  return { star: st, bonus: before >= STARS_PAID_PER_WEEK, weekCount: before + 1 };
+}
+/** Undo a star given by mistake. Before the week is paid it simply stops counting; after payout the paid dollars are taken back. The ledger keeps the row, marked undone. */
+export function undoStar(s, starId, by) {
+  const st = (s.stars || []).find(x => x.id === String(starId));
+  if (!st) err('Unknown star.');
+  if (st.undone) err('This star was already undone.');
+  st.undone = true; st.undoneBy = by || ''; st.undoneDay = s.today;
+  let reversed = 0;
+  if (st.settled && st.paidCents > 0) {
+    // Re-settle the week: the next bonus star (if any) takes its place.
+    const paidBefore = (s.stars || []).filter(x => x.kid === st.kid && x.weekStart === st.weekStart && x.settled).reduce((a, x) => a + (x.paidCents || 0), 0);
+    for (const x of s.stars) if (x.kid === st.kid && x.weekStart === st.weekStart && x.settled) x.paidCents = 0;
+    const live = liveStars(s, st.kid, st.weekStart);
+    live.forEach((x, i) => { x.paidCents = i < STARS_PAID_PER_WEEK ? (x.unitCents ?? starUnitCents(s)) : 0; });
+    const paidAfter = live.reduce((a, x) => a + x.paidCents, 0);
+    reversed = paidBefore - paidAfter;
+    if (reversed > 0) addTx(s, { kid: st.kid, bucket: 'spend', cat: 'withdraw', type: 'stars', cents: -reversed, label: 'Star taken back', emoji: '⭐', note: st.reason, by: by || 'Bank', idemKey: 'star-undo:' + st.id });
+  }
+  return { star: st, reversed };
+}
+/** Pay star dollars for every allowance week that has ended (weekStart + 7 <= today). Idempotent: settled stars are skipped. */
+export function settleStars(s, holdToday = false) {
+  const ev = [];
+  // holdToday: on allowance day before the allowance hour the week has not closed yet.
+  const limit = holdToday ? s.today - 1 : s.today;
+  for (const kid of s.kidOrder) {
+    const weeks = [...new Set((s.stars || []).filter(x => x.kid === kid && !x.settled && x.weekStart + 7 <= limit).map(x => x.weekStart))];
+    for (const wk of weeks) {
+      const unit = starUnitCents(s);
+      const all = (s.stars || []).filter(x => x.kid === kid && x.weekStart === wk && !x.settled);
+      const live = liveStars(s, kid, wk);
+      live.forEach((x, i) => { x.paidCents = i < STARS_PAID_PER_WEEK ? unit : 0; x.unitCents = unit; });
+      for (const x of all) { x.settled = true; x.paidDay = s.today; if (x.undone) x.paidCents = 0; }
+      const n = Math.min(STARS_PAID_PER_WEEK, live.length), cents = n * unit;
+      if (cents > 0) addTx(s, { kid, bucket: 'spend', cat: 'deposit', type: 'stars', cents, label: 'Stars: ' + n + (n === 1 ? ' star' : ' stars'), emoji: '⭐', note: 'Star rewards for the week', by: 'Bank', idemKey: 'stars:' + kid + ':' + wk });
+      ev.push({ day: s.today, kind: 'stars', kid, cents, stars: live.length });
+    }
+  }
+  return ev;
+}
+/** This week's stars for one kid. */
+export function starWeek(s, kid) {
+  const wk = allowanceWeekStart(s), live = liveStars(s, kid, wk), unit = starUnitCents(s);
+  const counting = Math.min(STARS_PAID_PER_WEEK, live.length);
+  return { weekStart: wk, count: live.length, counting, bonus: Math.max(0, live.length - STARS_PAID_PER_WEEK), unitCents: unit, weekCents: starWeekCents(s), pendingCents: counting * unit, max: STARS_PAID_PER_WEEK };
+}
+/** Star ledger rows, newest first. kid null = every kid. Each row says whether it counts for dollars or is bonus recognition. */
+export function starLedger(s, kid = null) {
+  const out = [], rank = new Map();
+  const sorted = [...(s.stars || [])].sort((a, b) => (a.at - b.at) || String(a.id).localeCompare(String(b.id)));
+  for (const x of sorted) {
+    let n = 0;
+    if (!x.undone) { const k = x.kid + ':' + x.weekStart; n = (rank.get(k) || 0) + 1; rank.set(k, n); }
+    const bonus = !x.undone && n > STARS_PAID_PER_WEEK;
+    const unit = x.settled && x.unitCents ? x.unitCents : starUnitCents(s);
+    out.push({ ...x, nth: n, bonus, cents: x.undone || bonus ? 0 : (x.settled ? x.paidCents : unit) });
+  }
+  return out.filter(x => !kid || x.kid === kid).sort((a, b) => (b.at - a.at));
 }
 
 export function migrate(s) {

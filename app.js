@@ -745,6 +745,7 @@ function kidHome(k) {
    ${splitCtl}
    <div class="split-nums"><span class="sp">💸 Spend <b>${fmt(split.spend)}</b></span><span class="sv">🌱 Save <b>${fmt(split.save)}</b></span></div></section>
   <button class="card grow-jump" data-act="tab" data-t="grow" data-tour="k-grow"><div class="card-h"><b>🔮 ${peek ? 'What will ' + esc(k.name) + "'s money grow to?" : 'What will my money grow to?'}</b></div><p class="muted">See charts and a peek at 3, 6, and 12 months from now.</p></button>
+  ${kidStarsCard(k, peek)}
   <section class="card"><div class="card-h"><b>Latest</b></div>${txList(kidTxs(k.id), 'home-' + k.id)}</section>`;
 }
 // ---------- goal picture picker (v18): 10 categories, 160+ emoji with search words ----------
@@ -1272,7 +1273,7 @@ function kidChores(k) {
   const peek = parentPeek();
   const paidToday = choreItems().filter(i => i.status === 'approved' && choreKindOf(i) === 'anytime' && i.decidedDay === S.today && memberIds(i).includes(k.id));
   const earned = paidToday.reduce((a, i) => a + paidOf(i, k.id), 0);
-  return earnWeekCard(k.id) + kidChoresCard(k, peek) + (earned ? '<p class="quiet center chore-earned">Earned from tasks today: ' + fmt(earned) + ' ✓</p>' : '');
+  return earnWeekCard(k.id) + kidChoresCard(k, peek) + kidStarsCard(k, peek) + (earned ? '<p class="quiet center chore-earned">Earned from tasks today: ' + fmt(earned) + ' ✓</p>' : '');
 }
 function choreApproveRows(kidId) {
   return choreItems().filter(i => i.status === 'pending' && (!kidId || memberIds(i).includes(kidId))).sort((a, b) => (a.doneDay || 0) - (b.doneDay || 0)).map(i => {
@@ -1407,7 +1408,7 @@ function boardView() {
   const tasks = kioskTasks(b).filter(i => i.status !== 'approved' || isRecentTask(i)), waiting = tasks.filter(i => i.status === 'pending').length;
   const sum = [waiting ? plural(waiting, 'task') + ' waiting for a parent' : '', b.earnedTodayCents ? 'Earned today ' + fmt(b.earnedTodayCents) : ''].filter(Boolean).join(' · ');
   const grid = tasks.length ? `<ul class="kiosk-grid">${tasks.map(i => kioskCard(i, b)).join('')}</ul>` : `<p class="board-hint kiosk-empty">No tasks right now. A parent can add one with + Add task.</p>`;
-  const mine = (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}: open my bank${k.earnedAllowWeekCents ? ', earned ' + fmt(k.earnedAllowWeekCents) + ' this week' : ''}">${avatar(k)}<span class="kc-t"><b>${esc(k.name)}</b>${k.earnedAllowWeekCents ? `<small>${fmt(k.earnedAllowWeekCents)} this week</small>` : ''}</span></button>`).join('')}</footer>` : '';
+  const mine = (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}: ${starWord(kioskStars(k))} this week, open my bank${k.earnedAllowWeekCents ? ', earned ' + fmt(k.earnedAllowWeekCents) + ' this week' : ''}">${avatar(k)}<span class="kc-t"><b>${esc(k.name)}</b><small class="kc-stars">${k.earnedAllowWeekCents ? fmt(k.earnedAllowWeekCents) + ' · ' : ''}<span class="star-ic" aria-hidden="true">★</span> ${kioskStars(k)}</small></span></button>`).join('')}<button class="btn kiosk-star" data-act="kioskStar">⭐ Give a star</button></footer>` : '';
   return `<main class="board kiosk">${top}${sum ? `<p class="kiosk-sum">${sum}</p>` : ''}${grid}${mine}</main>`;
 }
 // "Who did this?": the kiosk never assumes a signed-in kid. Whoever taps Done says who they are.
@@ -1461,7 +1462,7 @@ function kioskParentList() {
 }
 function kpWhat(kp) {
   const c = kp.ctx || {}, t = c.title ? '“' + c.title + '”' : 'this task';
-  return kp.purpose === 'exit' ? 'to open the parent view' : kp.purpose === 'approve' ? 'to approve ' + t + (c.cents ? ' (' + fmt(c.cents) + ')' : '') : kp.purpose === 'reject' ? 'to send ' + t + ' back' : 'to add a task';
+  return kp.purpose === 'star' ? 'to give ' + ((c.kid && S.kids[c.kid] && S.kids[c.kid].name) || 'a kid') + ' a star' : kp.purpose === 'exit' ? 'to open the parent view' : kp.purpose === 'approve' ? 'to approve ' + t + (c.cents ? ' (' + fmt(c.cents) + ')' : '') : kp.purpose === 'reject' ? 'to send ' + t + ' back' : 'to add a task';
 }
 const kpLen = () => { const kp = ui.kp, p = kp && kioskParentList().find(x => x.id === kp.parent); return p && p.pinLen ? p.pinLen : null; };
 function kpHtml() {
@@ -1501,6 +1502,16 @@ async function kpSubmit() {
   const par = kioskParentList().find(x => x.id === kp.parent) || {}, purpose = kp.purpose, c = kp.ctx || {}, who = firstName(par.name);
   try {
     if (!isReal() && kp.pin !== String(S.parentCode)) throw new Error('That PIN isn’t right for ' + who + '.');
+    if (purpose === 'star') {
+      // One-shot, like kiosk approvals: the PIN is checked for this one star and no parent session is opened.
+      let out;
+      if (!isReal()) { const r = E.grantStar(S, { kid: c.kid, reason: c.reason, by: par.name, source: 'kiosk' }); out = { name: S.kids[c.kid].name, bonus: r.bonus }; persist(); }
+      else out = (await apiCall('kioskGrantStar', { args: { deviceToken: dev.deviceToken, parentId: kp.parent, pin: kp.pin, kid: c.kid, reason: c.reason } })).result;
+      ui.kp = null; $('#sheet-root').innerHTML = '';
+      toast('Star for ' + out.name + ' ⭐' + (out.bonus ? ' (bonus star)' : ''));
+      if (isReal()) await loadBoard(); else render();
+      return;
+    }
     if (purpose === 'approve' || purpose === 'reject') {
       // One-shot: the PIN is checked for this one decision and no parent session is ever opened.
       let out;
@@ -1723,6 +1734,7 @@ function pOverview() {
   <div class="kidcards">${cards}</div>
   ${pendingItems()}
   ${E.choresOn(S) ? choresCard() : ''}
+  ${parentStarsCard()}
   ${readyCard()}
   ${insightsCard()}
   <section class="card parent-acts-card"><div class="actions parent-acts"><button class="btn" data-act="openDeposit">💵 Deposit</button>${E.choresOn(S) ? '<button class="btn" data-act="openChores">🧹 Log task</button>' : ''}${E.giftsOn(S) ? '<button class="btn" data-act="openGiftEnv">🎁 Gift envelope</button>' : ''}</div>
@@ -1964,10 +1976,11 @@ function rulesCards() {
   const giving = rcard('giving', '#d9a53a', '💛', 'Giving', s.giveOn === false ? '<b>Give jar is off</b>' : `<b>${matchText()}</b>${s.matchBps ? (s.matchCapCents ? ' · up to ' + fmt(s.matchCapCents) + ' a month' : '') : ''}`, s.giveOn === false ? '' : `${total - hidden} of ${total} places shown`, '', '', 'rules-give', 'Same match for every kid. It applies to money a kid moves into Give from Spend or Save. Gifts wait on your Home screen under “Ready to donate”; you pay the charity yourself.');
   const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 25;
   const chores = rcard('chores', '#1c5e66', '🧹', 'Earn', `New tasks pay <b>${fmt(def)}</b>`, 'Kids tap Done, you approve', '', '', 'rules-chores', 'Nothing is paid until a parent approves it.');
+  const stars = rcard('stars', '#c9a227', '⭐', 'Stars', `A full week of stars is worth <b>${fmt(E.starWeekCents(S))}</b>`, `${fmt(E.starUnitCents(S))} per star · first 5 stars a week count`, '', '', 'rules-stars', 'Parents give stars for doing something great. Star dollars are paid into Spend on allowance day. Stars after the 5th that week are bonus recognition with no dollars.');
   const featRow = (key, ic, name, desc, on) => `<div class="feat-row"><div class="feat-t"><b>${ic} ${name}</b>${tip(desc)}</div><label class="switch"><input type="checkbox" data-act="featureToggle" data-k="${key}" ${on ? 'checked' : ''} aria-label="${name}"><span class="knob"></span><span class="sw-l">${on ? 'On' : 'Off'}</span></label></div>`;
   const features = `<section class="rc" id="rules-features" style="--ac:#6c5ce7" data-tour="rules-features" data-g="features"><div class="rc-h"><span class="rc-ic" aria-hidden="true">🧩</span><b>Features${tip('Turn on what your family wants. Nothing is deleted when something is off, and turning it back on brings everything back.')}</b></div>
     ${featRow('kidPhotosOn', '📷', 'Goal photos', 'Kids can add a photo to a savings goal. You can always add one yourself.', S.settings.kidPhotosOn !== false)}${featRow('choresOn', '🧹', 'Earn', 'Tasks kids can do to earn money, plus the family board and shared iPad mode.', E.choresOn(S))}${featRow('giftsOn', '🎁', 'Sister gifts', 'Gift envelopes and sending money to a sister.', E.giftsOn(S))}</section>`;
-  return allowance + interest + lockup + giving + (E.choresOn(S) ? chores : '') + features;
+  return allowance + interest + lockup + giving + (E.choresOn(S) ? chores : '') + stars + features;
 }
 // ----- compact controls for the Edit sheets (v18). A hidden input holds each value, so forms still read with FormData. -----
 const fld = (label, hint, ctl, wide) => `<div class="fld${wide ? ' wide' : ''}"><label><b>${label}${hint ? tip(hint) : ''}</b></label><div class="fld-c">${ctl}</div></div>`;
@@ -2068,6 +2081,9 @@ function ruleSheet(g) {
       + fld('Monthly limit', 'The most you add per kid each month.', moneyStep('mcap', 'Match limit per month', s.matchCapCents || 0, { step: 500, min: 0, max: 1000000, zero: 'No cap' }))
       + `<p class="info match-preview" data-matchprev aria-live="polite">${esc(matchRuleLine(s.matchBps || 0, s.matchCapCents || 0))}</p>`
       + `<h4 class="sh-sub">Places kids can give${tip('Uncheck one to hide it from kids. Add your own under “Places to give”.')}</h4><div class="check-list">${chRows}</div>`;
+  } else if (g === 'stars') {
+    title = '⭐ Stars';
+    body = fld('Weekly star value', 'What 5 stars in a week are worth, from $1 to $5. Split evenly over the 5 stars. Paid into Spend on allowance day.', `<div class="chips" role="radiogroup" aria-label="Weekly star value">${[100, 200, 300, 400, 500].map(v => `<label class="chip-btn"><input type="radio" name="starWeek" value="${v}" ${E.starWeekCents(S) === v ? 'checked' : ''}> ${fmt(v)}</label>`).join('')}</div>`, true);
   } else {
     title = '🧹 Earn';
     const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 25;
@@ -2107,6 +2123,11 @@ function readRules(fd) {
     const out = { choreDefaultCents: def };
     if (fd.get('teamBonus') !== null) { const pct = parseInt(String(fd.get('teamBonus')), 10); if (!Number.isInteger(pct) || pct < 0 || pct > 100) throw new Error('Bonus: 0% to 100%.'); out.teamBonusPct = pct; out.teamBonusOn = pct > 0; }
     return out;
+  }
+  if (g === 'stars') {
+    const v = parseInt(String(fd.get('starWeek') || ''), 10);
+    if (![100, 200, 300, 400, 500].includes(v)) throw new Error('Pick $1 to $5.');
+    return { starWeekCents: v };
   }
   throw new Error('Pick something to edit.');
 }
@@ -2270,6 +2291,7 @@ const DEMO = {
   decideRequest: a => E.decideRequest(S, a.id, a.approve, ui.parent.name, a.note), decideDonate: a => E.decideDonate(S, a.id, a.donate, ui.parent.name),
   addGiftEnvelope: a => E.addGiftEnvelope(S, { ...a, by: ui.parent.name }), addToGive: a => E.addToGive(S, { ...a, by: ui.parent.name }),
   updateSettings: a => E.updateSettings(S, a.patch), markPaid: a => E.markPaid(S, { ...a, by: ui.parent.name }), upsertCharity: a => E.upsertCharity(S, a), removeCharity: a => E.removeCharity(S, a.id),
+  grantStar: a => E.grantStar(S, { kid: a.kid, reason: a.reason, by: (ui.parent && ui.parent.name) || 'Parent' }), undoStar: a => E.undoStar(S, a.starId, (ui.parent && ui.parent.name) || 'Parent'),
   setKidEmoji: a => E.setKidEmoji(S, ui.kid, a.emoji),
   setParentEmoji: a => E.setParentEmoji(S, (ui.parent && ui.parent.id) || a.parent, a.emoji),
   createChore: a => E.createChore(S, a, ui.parent.name), updateChore: a => E.updateChore(S, a.id, a), retireChore: a => E.retireChore(S, a.id), skipChore: a => E.skipChore(S, a.itemId, ui.parent.name),
@@ -2378,6 +2400,17 @@ async function afterKidLogin() {
 }
 function amt(fd, name) { const c = E.parseCents(fd.get(name)); if (c === null || c <= 0) throw new Error('Type an amount like 5 or 5.50'); return c; }
 const forms = {
+  async grantStar(fd) {
+    const kid = String(fd.get('kid') || ''), reason = String(fd.get('reason') || '').trim();
+    if (!kid) throw new Error('Pick a kid.'); if (!reason) throw new Error('Write why, or pick one of the ideas.');
+    const r = await act('grantStar', { kid, reason });
+    closeSheet(); toast('Star for ' + S.kids[kid].name + ' ⭐' + (r && r.bonus ? ' (bonus star)' : ''));
+  },
+  kioskStarNext(fd) {
+    const kid = String(fd.get('kid') || ''), reason = String(fd.get('reason') || '').trim();
+    if (!kid) throw new Error('Pick a kid.'); if (!reason) throw new Error('Write why, or pick one of the ideas.');
+    kioskPinSheet('star', { kid, reason });
+  },
   async chore(fd) {
     const cents = E.parseCents(fd.get('amt')); if (cents === null || cents <= 0) throw new Error('Type a payout like 1 or 1.50');
     // v18: every task is fair game for any kid (no Who picker).
@@ -2545,6 +2578,70 @@ const forms = {
 };
 
 // ---------- actions ----------
+
+// ---------- v18 spot reward stars ----------
+// A parent gives a kid a star for doing something great. The first 5 stars each allowance week count toward dollars
+// (weekly star value from Money rules, split over the 5); later stars are bonus recognition with no dollars.
+const STAR = '<span class="star-ic" aria-hidden="true">★</span>';
+const kioskStars = k => Number.isInteger(k.starsWeek) ? k.starsWeek : (isReal() ? 0 : starWeekOf(k.id).count);
+const starWord = n => n + (n === 1 ? ' star' : ' stars');
+function starWeekOf(kid) {
+  if (isReal() && S.starWeeks && S.starWeeks[kid]) return S.starWeeks[kid];
+  return E.starWeek(S, kid);
+}
+function starRowsFor(kid) {
+  if (isReal() && Array.isArray(S.stars)) return S.stars.filter(x => !kid || x.kid === kid);
+  return E.starLedger(S, kid || null);
+}
+const starPresets = () => (isReal() && Array.isArray(S.starPresets) && S.starPresets.length ? S.starPresets : E.STAR_PRESETS);
+const starDayName = () => E.DOWS[Number.isInteger(S.settings.allowanceDow) ? S.settings.allowanceDow : 0];
+function starDots(w) {
+  const dots = Array.from({ length: E.STARS_PAID_PER_WEEK }, (_, i) => `<i class="sd${i < w.counting ? ' on' : ''}">★</i>`).join('');
+  return `<span class="star-dots" aria-label="${w.counting} of ${E.STARS_PAID_PER_WEEK} stars this week">${dots}</span>${w.bonus ? `<span class="star-bonus">+${w.bonus} bonus</span>` : ''}`;
+}
+/** Kid Home / Earn: quiet stars card. */
+function kidStarsCard(k, peek) {
+  const w = starWeekOf(k.id);
+  const recent = starRowsFor(k.id).filter(x => !x.undone).slice(0, 2);
+  return `<section class="card stars-card" aria-label="Stars"><div class="card-h"><b>${STAR} ${peek ? esc(k.name) + '’s stars' : 'My stars'}</b><button class="link" data-act="starHistory" data-k="${esc(k.id)}">Star history ›</button></div>
+  <div class="star-week">${starDots(w)}<span class="star-week-n">${starWord(w.count)} this week</span></div>
+  <p class="star-sub">${w.counting} of ${w.max} count toward ${fmt(w.pendingCents)} so far · paid on ${starDayName()}${w.bonus ? ' · bonus stars are extra recognition' : ''}</p>
+  ${recent.length ? `<ul class="star-recent">${recent.map(x => `<li>${STAR} <span>${esc(x.reason)}</span></li>`).join('')}</ul>` : `<p class="muted star-none">No stars yet. A parent can give you one for doing something great.</p>`}</section>`;
+}
+function starLedgerList(kid, parent) {
+  const rows = starRowsFor(kid);
+  if (!rows.length) return '<p class="muted">No stars yet.</p>';
+  let lastDay = null, html = '';
+  for (const x of rows) {
+    if (x.day !== lastDay) { html += (lastDay !== null ? '</ul></section>' : '') + `<section class="card hist-day"><div class="card-h"><b>${esc(x.day === S.today ? 'Today' : x.day === S.today - 1 ? 'Yesterday' : fmtDay(x.day))}</b></div><ul class="chore-list hist-list">`; lastDay = x.day; }
+    const k = S.kids[x.kid];
+    const status = x.undone ? '<span class="star-st undone">Undone</span>' : x.bonus ? '<span class="star-st bonus">Bonus · no dollars</span>' : `<span class="star-st">${x.settled ? 'Paid' : 'Counts'} · ${fmt(x.cents)}</span>`;
+    html += `<li class="star-row${x.undone ? ' is-undone' : ''}"><span class="star-ic${x.bonus || x.undone ? ' dim' : ''}" aria-hidden="true">★</span><div class="tx-m"><b>${esc(x.reason)}</b><small>${parent && k ? esc(k.name) + ' · ' : ''}${x.by ? 'from ' + esc(x.by) : ''}${x.source === 'kiosk' ? ' · kiosk' : ''}</small></div>${status}${parent && !x.undone ? `<button class="btn small" data-act="starUndoAsk" data-id="${esc(x.id)}">Undo</button>` : ''}</li>`;
+  }
+  return html + '</ul></section>';
+}
+function starHistorySheet(kid, parent) {
+  const k = kid && S.kids[kid];
+  sheet(`<div class="sheet-h"><b>⭐ Star history${k ? ' · ' + esc(k.name) : ''}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><div class="star-ledger">${starLedgerList(kid || null, parent)}</div>`);
+}
+/** Grant form: kid picker (optional), presets, free-form reason. mode 'parent' submits directly; 'kiosk' goes on to the parent PIN. */
+function starGrantSheet(mode, kid) {
+  const kids = kidList();
+  const pick = kids.map(k => `<label class="star-kid" style="--c:${k.color}"><input type="radio" name="kid" value="${esc(k.id)}"${(kid || kids[0].id) === k.id ? ' checked' : ''}>${avatar(k)}<b>${esc(k.name)}</b></label>`).join('');
+  sheet(`<div class="sheet-h"><b>⭐ Give a star</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+  <form data-form="${mode === 'kiosk' ? 'kioskStarNext' : 'grantStar'}" class="form star-form">
+  <p class="star-lbl">Who gets it?</p><div class="star-kids">${pick}</div>
+  <p class="star-lbl">Why?</p><div class="star-presets">${starPresets().map(t => `<button type="button" class="chip-btn" data-act="starPreset" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+  <input name="reason" maxlength="80" placeholder="Or write your own reason" autocomplete="off" aria-label="Reason">
+  <p class="fine">The first 5 stars each week count toward dollars, paid on ${starDayName()}. More stars are bonus recognition.</p>
+  <p class="form-err" role="alert"></p>
+  <button class="btn primary wide" type="submit">${mode === 'kiosk' ? 'Next: parent PIN' : 'Give star'}</button></form>`);
+}
+function parentStarsCard() {
+  const rows = kidList().map(k => { const w = starWeekOf(k.id); return `<li class="star-kid-row" style="--c:${k.color}">${avatar(k)}<b>${esc(k.name)}</b>${starDots(w)}<span class="star-week-n">${w.count}</span></li>`; }).join('');
+  return `<section class="card stars-sum"><div class="card-h"><b>${STAR} Stars</b><button class="link" data-act="starHistoryAll">Star history ›</button></div><p class="muted">Spot rewards for doing something great. Up to 5 stars a week count toward dollars.</p><ul class="star-kids-list">${rows}</ul><div class="actions"><button class="btn primary" data-act="starGrant">⭐ Give a star</button></div></section>`;
+}
+
 const A = {
   openChoreList() { ui.ptab = 'chores'; ui.pKid = null; scrollTo(0, 0); if (!(S.chores || []).some(c => c.status === 'active')) setTimeout(() => choreSheet(null), 0); },
   choreAdd() { choreSheet(null); return true; },
@@ -2927,6 +3024,13 @@ const A = {
   demoMenu() { return settingsMenu(); },
   settingsMenu() { return settingsMenu(); },
   switchUser() { switchUserSheet(); return true; },
+  starGrant(el) { if (ui.screen !== 'parent') return true; starGrantSheet('parent', el && el.dataset && el.dataset.k); return true; },
+  kioskStar() { if (ui.screen !== 'board') return true; starGrantSheet('kiosk'); return true; },
+  starPreset(el) { const f = el.closest('form'); if (!f) return true; f.elements.reason.value = el.dataset.t; f.querySelectorAll('.star-presets .chip-btn').forEach(b => b.classList.toggle('on', b === el)); return true; },
+  starHistory(el) { const kid = (el && el.dataset && el.dataset.k) || ui.kid; starHistorySheet(kid, ui.screen === 'parent' || !!parentPeek()); return true; },
+  starHistoryAll() { starHistorySheet(null, true); return true; },
+  starUndoAsk(el) { if (ui.screen !== 'parent') return true; const x = starRowsFor(null).find(r => r.id === el.dataset.id); if (!x) return true; const k = S.kids[x.kid]; sheet(`<div class="sheet-h"><b>Undo this star?</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><p>${k ? esc(k.name) + ': ' : ''}“${esc(x.reason)}”</p><p class="muted">It stays in the star history, marked Undone, and no longer counts.${x.settled && x.paidCents ? ' The ' + fmt(x.paidCents) + ' already paid for it is taken back.' : ''}</p><div class="actions"><button class="btn danger" data-act="starUndo" data-id="${esc(x.id)}">Undo star</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return true; },
+  async starUndo(el) { if (ui.screen !== 'parent') return true; await act('undoStar', { starId: el.dataset.id }); closeSheet(); toast('Star undone'); return true; },
   parentMenu() { if (ui.screen !== 'parent') return true; parentMenuSheet(); return true; },
   parentHandKid() { switchUserSheet(); return true; },
   /** Menu Lock: always ends the parent session on the server too. Remembered: same as Lock now, then the PIN unlock screen. Not remembered: keep the pairing, land on the family login (kiosk card). */
