@@ -476,7 +476,7 @@ console.log('goal waterfall tests passed');
   assert.match(add, /kioskPinSheet\('add'\)/);
   assert.match(app, /kioskParents\(\) \{ kioskPinSheet\('exit'\); return true; \}/, 'Parents asks for a parent PIN');
   assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
-  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu|stars|nav)/);
+  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish)/);
   console.log('kiosk safe tests passed');
 }
 
@@ -495,7 +495,7 @@ console.log('goal waterfall tests passed');
   assert.match(hv, /together/); assert.match(hv, /'Waiting'/); assert.match(hv, /'Not yet'/); assert.match(hv, /'Paid ✓'/);
   assert.doesNotMatch(hv, /choreApprove|approveBtns/, 'history has no approval controls');
   assert.match(eng, /it\.doneAt = Date\.now\(\)/); assert.match(eng, /it\.decidedAt = Date\.now\(\)/);
-  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu|stars|nav)/);
+  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish)/);
   // engine: timestamps recorded
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -522,7 +522,7 @@ console.log('goal waterfall tests passed');
   assert.doesNotMatch(kp, /choreApprove|choreNo/, 'kiosk edit panel never approves without a PIN'); assert.match(kp, /kioskApprove[^>]*data-d=[^>]*>Parent: Approve/, 'quiet Parent: Approve (PIN)');
   assert.match(kp, /We both did it/);
   assert.match(eng, /export function reassignChore/);
-  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu|stars|nav)/);
+  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu|stars|nav|polish)/);
   // engine
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -592,7 +592,7 @@ console.log('goal waterfall tests passed');
   const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
-  assert.match(sw, /centsible-v18-(stars|nav)/);
+  assert.match(sw, /centsible-v18-(stars|nav|polish)/);
   const shell = fn('function parentShell(', 'function parentOverview');
   assert.match(shell, /class="who-btn parent-who" data-act="parentMenu"[\s\S]*▾/, 'parent name is a button with a chevron');
   const menu = fn('function parentMenuSheet()', 'function rememberSheet()');
@@ -610,12 +610,13 @@ console.log('goal waterfall tests passed');
 }
 { // v18: spot reward stars
   const fs = await import('node:fs');
+  const css0 = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
   const E2 = await import('./engine.js');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
   // kiosk: kid names with weekly star counts, and Give a star, without hiding tasks
   const foot = app.slice(app.indexOf('<footer class="kiosk-foot">'), app.indexOf('</footer>', app.indexOf('<footer class="kiosk-foot">')));
-  assert.match(foot, /data-act="kioskStar"/, 'kiosk has Give a star');
+  assert.ok(foot.includes('showStars ? ' + String.fromCharCode(39) + String.fromCharCode(39) + ' : '), 'footer Give a star only renders when stars are hidden (otherwise it sits beside the stars)');
   assert.match(foot, /esc\(k\.name\)/, 'kiosk still shows kid names');
   // kiosk grant: form first, then the parent picker + PIN, one-shot kioskGrantStar, no parent session
   assert.match(fn('function starGrantSheet(', 'function parentStarsCard'), /kioskStarNext/, 'kiosk grant form goes on to the parent PIN');
@@ -647,7 +648,10 @@ console.log('goal waterfall tests passed');
   assert.match(app, /<main class="board kiosk">\$\{kioskStarsStrip\(b\)\}\$\{top\}/, 'stars strip sits above the Tasks to earn heading');
   assert.match(app, /starWeekCap: cap, starUnitCents: unit/, 'Money rules Stars saves paid stars a week and amount per star');
   assert.match(app, /aren’t paid|aren't paid/, 'copy says extra stars are not paid');
-  assert.match(foot, /data-act="kioskStar"/, 'Give a star stays on the kiosk when stars are hidden');
+  assert.match(foot, /showStars \? '' : '<button class="btn kiosk-star" data-act="kioskStar">/, 'Give a star stays in the footer when stars are hidden');
+  assert.match(strip, /class="btn kiosk-star ks-give" data-act="kioskStar"/, 'Give a star sits in the stars section header when stars are shown');
+  assert.match(css0, /\.kid-picks,\.kid-picks\.who-grid\{display:flex;flex-wrap:wrap;justify-content:center/, 'odd user tiles are centered');
+  assert.match(app, /<polyline class="ins-line"/, 'balance by kid is drawn as one line per kid');
   assert.equal(E2.defaultSettings().kioskShowStars, true, 'kiosk stars shown by default');
   console.log('stars tests passed');
 }
@@ -658,7 +662,7 @@ console.log('goal waterfall tests passed');
   const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
-  assert.match(sw, /centsible-v18-nav/);
+  assert.match(sw, /centsible-v18-(nav|polish)/);
   const menu = fn('function parentMenuSheet()', 'function rememberSheet()');
   assert.match(menu, /data-act="parentOpenKiosk"[\s\S]*<b>Open Family Kiosk<\/b><small>Lock parent view and open the family board\.<\/small>/, 'Open Family Kiosk with subtitle');
   assert.match(menu, /data-act="parentHandKid"[\s\S]*Hand to a kid/, 'Hand to a kid stays');

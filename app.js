@@ -1076,12 +1076,27 @@ function insChartSvg(d) {
   else { const src = st.kid === 'all' ? ser.jars : ser.kidJars[st.kid] || {}; layers = INS_JARS.filter(([j]) => src[j] && src[j].some(v => v !== 0)).map(([j, n, c]) => ({ name: n, color: c, vals: src[j].slice(from) })); }
   layers = layers.filter(l => l.vals.some(v => v !== 0));
   if (!d.hasData || !layers.length || days.length < 2) return { html: '<p class="ins-empty">Charts fill in as money moves.</p>', layers: [], days: [] };
-  const W = 600, H = 220, L = 40, R = 8, T = 8, B = 24, pw = W - L - R, ph = H - T - B;
-  const totals = days.map((_, i) => layers.reduce((a, l) => a + Math.max(0, l.vals[i]), 0)), mx = Math.max(100, ...totals);
+  const byKid = st.kid === 'all' && st.view === 'kids';
+  const W = 600, H = 220, L = 40, R = byKid ? 78 : 8, T = 8, B = 24, pw = W - L - R, ph = H - T - B;
+  // By kid: each kid's own balance, so the axis tops out at the highest single kid. Stacked (by jar): the stacked total.
+  const totals = byKid ? layers.flatMap(l => l.vals.map(v => Math.max(0, v))) : days.map((_, i) => layers.reduce((a, l) => a + Math.max(0, l.vals[i]), 0)), mx = Math.max(100, ...totals);
   const nice = (() => { const raw = mx / 3, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag; })(), top = nice * 3;
   const X = i => L + (days.length === 1 ? 0 : pw * i / (days.length - 1)), Y = v => T + ph - ph * v / top;
   let base = days.map(() => 0), paths = '';
-  layers.forEach(l => {
+  if (byKid) {
+    layers.forEach(l => {
+      const pts = l.vals.map((v, i) => X(i).toFixed(1) + ',' + Y(Math.max(0, v)).toFixed(1)).join(' ');
+      paths += '<polyline class="ins-line" points="' + pts + '" fill="none" stroke="' + esc(l.color) + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
+    });
+    // end dots + end labels (nudged apart when two kids finish close together)
+    const ends = layers.map(l => ({ l, y: Y(Math.max(0, l.vals[l.vals.length - 1])) })).sort((a, b) => a.y - b.y);
+    for (let j = 1; j < ends.length; j++) if (ends[j].y - ends[j - 1].y < 15) ends[j].y = ends[j - 1].y + 15;
+    const over = ends.length ? ends[ends.length - 1].y - (T + ph) : 0; if (over > 0) ends.forEach(e => { e.y -= over; });
+    ends.forEach(e => {
+      const ey = Y(Math.max(0, e.l.vals[e.l.vals.length - 1])), nm = e.l.name.length > 9 ? e.l.name.slice(0, 8) + '…' : e.l.name;
+      paths += '<circle cx="' + X(days.length - 1).toFixed(1) + '" cy="' + ey.toFixed(1) + '" r="4.5" fill="' + esc(e.l.color) + '" stroke="var(--card)" stroke-width="2"/><text class="ins-end" x="' + (W - R + 10).toFixed(1) + '" y="' + (e.y + 4).toFixed(1) + '" fill="' + esc(e.l.color) + '">' + esc(nm) + '</text>';
+    });
+  } else layers.forEach(l => {
     const upper = l.vals.map((v, i) => base[i] + Math.max(0, v));
     const pts = upper.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' L'), back = base.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).reverse().join(' L');
     paths += `<path d="M${pts} L${back} Z" fill="${esc(l.color)}" fill-opacity=".82" stroke="${esc(l.color)}" stroke-width="1"/>`; base = upper;
@@ -1089,7 +1104,7 @@ function insChartSvg(d) {
   const grid = [0, 1, 2, 3].map(g => { const v = nice * g, y = Y(v); return `<line x1="${L}" x2="${W - R}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="ins-grid"/><text x="${L - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="ins-ax">$${Math.round(v / 100)}</text>`; }).join('');
   const xl = [...new Set([0, Math.floor((days.length - 1) / 2), days.length - 1])].map((i, n, arr) => `<text x="${X(i).toFixed(1)}" y="${H - 6}" text-anchor="${n === 0 ? 'start' : n === arr.length - 1 ? 'end' : 'middle'}" class="ins-ax">${esc(E.fmtDayShort(days[i]))}</text>`).join('');
   const last = layers.map(l => `${l.name} ${insMoney(l.vals[l.vals.length - 1])}`).join(', ');
-  const html = `<div class="ins-plot" data-ins-plot><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Balance over time, ${esc(E.fmtDayShort(days[0]))} to ${esc(E.fmtDayShort(days[days.length - 1]))}. Now: ${esc(last)}" >${grid}${paths}${xl}<line class="ins-cur" x1="0" x2="0" y1="${T}" y2="${T + ph}" hidden/></svg><div class="ins-tip" role="status" hidden></div></div>
+  const html = `<div class="ins-plot${byKid ? ' ins-lines' : ''}" data-ins-plot><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Balance over time${byKid ? ', one line per kid' : ''}, ${esc(E.fmtDayShort(days[0]))} to ${esc(E.fmtDayShort(days[days.length - 1]))}. Now: ${esc(last)}" >${grid}${paths}${xl}<line class="ins-cur" x1="0" x2="0" y1="${T}" y2="${T + ph}" hidden/></svg><div class="ins-tip" role="status" hidden></div></div>
     <ul class="ins-legend">${layers.map(l => `<li><i style="background:${esc(l.color)}"></i>${esc(l.name)}</li>`).join('')}</ul>`;
   return { html, layers, days, geo: { W, L, R, pw } };
 }
@@ -1107,8 +1122,8 @@ function insightsCard() {
   else {
     const ch = insChartSvg(d); ui.insChart = ch.layers.length ? ch : null;
     body = `<div class="ins-row"><div class="ins-chips" role="group" aria-label="Kid">${chip('kid', 'all', 'All', st.kid === 'all')}${kids.map(k => chip('kid', k.id, k.name, st.kid === k.id)).join('')}</div></div>
-      <h4 class="ins-h">Balance over time${tip('Each kid’s total balance, stacked. Choose “By jar” to see the family total split into Spend, Save and Give. Tap or hover the chart for the exact amounts on a day.')}</h4>
-      <div class="ins-row ins-ctl">${st.kid === 'all' ? `<div class="ins-chips" role="group" aria-label="Stack by">${chip('view', 'kids', 'By kid', st.view === 'kids')}${chip('view', 'jars', 'By jar', st.view === 'jars')}</div>` : ''}<div class="ins-chips" role="group" aria-label="Range">${INS_RANGES.map(([v, l]) => chip('range', v, l, st.range === v)).join('')}</div></div>
+      <h4 class="ins-h">Balance over time${tip('Each kid has their own line, so you can follow every child’s balance over time. Choose “By jar” to see the family total split into Spend, Save and Give. Tap or hover the chart for the exact amounts on a day.')}</h4>
+      <div class="ins-row ins-ctl">${st.kid === 'all' ? `<div class="ins-chips" role="group" aria-label="Show by">${chip('view', 'kids', 'By kid', st.view === 'kids')}${chip('view', 'jars', 'By jar', st.view === 'jars')}</div>` : ''}<div class="ins-chips" role="group" aria-label="Range">${INS_RANGES.map(([v, l]) => chip('range', v, l, st.range === v)).join('')}</div></div>
       ${ch.html}
       <h4 class="ins-h">Totals</h4>
       <div class="ins-row"><div class="ins-chips" role="group" aria-label="Period">${INS_PERIODS.map(([v, l]) => chip('period', v, l, st.period === v)).join('')}</div></div>
@@ -1417,7 +1432,7 @@ function boardView() {
   const sum = [waiting ? plural(waiting, 'task') + ' waiting for a parent' : '', b.earnedTodayCents ? 'Earned today ' + fmt(b.earnedTodayCents) : ''].filter(Boolean).join(' · ');
   const grid = tasks.length ? `<ul class="kiosk-grid">${tasks.map(i => kioskCard(i, b)).join('')}</ul>` : `<p class="board-hint kiosk-empty">No tasks right now. A parent can add one with + Add task.</p>`;
   const showStars = b.kioskShowStars !== false; // family setting "Show stars on kiosk" (default on); Give a star stays either way
-  const mine = (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}${showStars ? ': ' + starWord(kioskStars(k)) + ' this week' : ''}, open my bank${k.earnedAllowWeekCents ? ', earned ' + fmt(k.earnedAllowWeekCents) + ' this week' : ''}">${avatar(k)}<span class="kc-t"><b>${esc(k.name)}</b>${k.earnedAllowWeekCents ? `<small class="kc-stars">${fmt(k.earnedAllowWeekCents)}</small>` : ''}</span></button>`).join('')}<button class="btn kiosk-star" data-act="kioskStar">⭐ Give a star</button></footer>` : '';
+  const mine = (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}${showStars ? ': ' + starWord(kioskStars(k)) + ' this week' : ''}, open my bank${k.earnedAllowWeekCents ? ', earned ' + fmt(k.earnedAllowWeekCents) + ' this week' : ''}">${avatar(k)}<span class="kc-t"><b>${esc(k.name)}</b>${k.earnedAllowWeekCents ? `<small class="kc-stars">${fmt(k.earnedAllowWeekCents)}</small>` : ''}</span></button>`).join('')}${showStars ? '' : '<button class="btn kiosk-star" data-act="kioskStar">⭐ Give a star</button>'}</footer>` : '';
   return `<main class="board kiosk">${kioskStarsStrip(b)}${top}${sum ? `<p class="kiosk-sum">${sum}</p>` : ''}${grid}${mine}</main>`;
 }
 // "Who did this?": the kiosk never assumes a signed-in kid. Whoever taps Done says who they are.
@@ -2644,7 +2659,8 @@ function kioskStarsStrip(b) {
     const more = extra > 0 ? '<span class="ks-extra" aria-hidden="true">' + (extra <= 3 ? Array.from({ length: extra }, () => '<i class="ks on extra">★</i>').join('') : '<i class="ks on extra">★</i>') + '<b>+' + extra + '</b></span>' : '';
     return '<li class="ks-kid" style="--c:' + (k.color || '#c9a227') + '">' + avatar(k) + '<b class="ks-name">' + esc(k.name) + '</b><span class="ks-stars" role="img" aria-label="' + esc(k.name) + ': ' + starWord(n) + ' this week' + (extra ? ', ' + extra + ' more than the ' + cap + ' paid' : '') + '">' + slots + more + '</span><span class="ks-n">' + starWord(n) + '</span></li>';
   }).join('');
-  return '<section class="kiosk-stars" aria-label="Stars this week"><div class="ks-h"><span aria-hidden="true">⭐</span> Stars this week</div><ul class="ks-list">' + rows + '</ul></section>';
+  // Give a star sits right next to the stars (still parent picker + PIN, one-shot). When stars are hidden it stays in the footer.
+  return '<section class="kiosk-stars" aria-label="Stars this week"><div class="ks-h"><span class="ks-t"><span aria-hidden="true">⭐</span> Stars this week</span><button class="btn kiosk-star ks-give" data-act="kioskStar">⭐ Give a star</button></div><ul class="ks-list">' + rows + '</ul></section>';
 }
 /** Kid Home / Earn: quiet stars card. */
 function kidStarsCard(k, peek) {

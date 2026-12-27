@@ -1024,3 +1024,25 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .shell.parent .parent-top .who-mini{min-width:0}
 .shell.parent .parent-top .who-mini>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:430px){.shell.parent .parent-top .top-title{gap:6px}.shell.parent .parent-top .who-mini .pv{display:none}.shell.parent .parent-top .pill{padding:8px 12px}}
+
+/* v18 polish: center odd numbers of user tiles (1, 3, 5...) on Who's using Centsible? and the switcher sheet */
+.kid-picks,.kid-picks.who-grid{display:flex;flex-wrap:wrap;justify-content:center;grid-template-columns:none}
+.kid-picks>.kid-pick,.sheet .kid-picks.who-grid>.kid-pick{flex:0 0 calc(50% - 13px);max-width:calc(50% - 13px);min-width:0;box-sizing:border-box}
+/* v18 polish: balance over time, one line per kid */
+.ins-line{vector-effect:non-scaling-stroke}
+.ins-end{font-size:12px;font-weight:800}
+@media(max-width:520px){.ins-end{font-size:15px}}
+/* v18 polish: calm kiosk stars, Give a star beside the stars */
+.kiosk-stars{background:var(--card);border:1px solid color-mix(in srgb,var(--muted) 18%,transparent);border-radius:18px;padding:8px 12px 10px;margin:0 0 14px;box-shadow:var(--sh)}
+.kiosk-stars .ks-h{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:800;font-size:.86rem;color:var(--muted);margin:0 0 6px;letter-spacing:.02em}
+.kiosk-stars .ks-give{margin-left:auto;padding:7px 14px;min-height:40px;font-size:.9rem;background:transparent;border:1.5px solid color-mix(in srgb,var(--muted) 30%,transparent);color:var(--ink);box-shadow:none;white-space:nowrap}
+.ks-list{gap:8px}
+.ks-kid{background:color-mix(in srgb,var(--muted) 6%,var(--card));border:1px solid color-mix(in srgb, var(--c,#c9a227) 22%, transparent);border-radius:14px;padding:6px 12px}
+.ks-kid .ks-name{font-size:1.02rem;font-weight:800}
+.ks-stars .ks{font-size:1.45rem;color:#e3dcc8;-webkit-text-stroke:0}
+.ks-stars .ks.on{color:#e0b12e;-webkit-text-stroke:0;text-shadow:none}
+.ks-extra{background:transparent;padding:0 0 0 4px;margin-left:4px}
+.ks-extra .ks{font-size:1.2rem}
+.ks-extra b{font-size:.9rem;color:var(--muted)}
+.ks-kid .ks-n{font-weight:700;color:var(--muted);font-size:.85rem}
+@media (max-width:520px){.ks-stars .ks{font-size:1.2rem}.ks-kid .ks-name{font-size:.95rem}.kiosk-stars{padding:8px 10px}}
