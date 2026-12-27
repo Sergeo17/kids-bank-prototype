@@ -633,15 +633,22 @@ function whoGrid(inSheet, withParents) {
 }
 function switchUserSheet() {
   const fromKid = ui.screen === 'kid' || (sess && sess.role === 'kid');
+  // From Kid view: the other kids, then a clear way to the parent login or the family kiosk. From Parent view ("Hand to a kid"): just pick a kid.
+  const exits = fromKid ? `<div class="set-list sw-exits">
+    <button type="button" class="set-row sw-parent" data-act="kidParentLogin"><span class="set-ic" aria-hidden="true">🔒</span><span class="pm-t"><b>Parent login</b><small>For grown-ups. Needs the parent PIN.</small></span><span class="chev" aria-hidden="true">›</span></button>
+    ${E.choresOn(S) ? '<button type="button" class="set-row sw-kiosk" data-act="kidOpenKiosk"><span class="set-ic" aria-hidden="true">📋</span><span class="pm-t"><b>Family Kiosk</b><small>Tasks to earn on the family board.</small></span><span class="chev" aria-hidden="true">›</span></button>' : ''}
+  </div>` : '';
   sheet(`<div class="sheet-h"><b>${fromKid ? 'Who’s using Centsible?' : 'Hand to a kid'}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
-    <p class="muted">${fromKid ? 'Tap your name. Everyone types their own PIN.' : 'Pick a kid. They type their own PIN. To come back, tap your name and type your PIN — you never need to sign out.'}</p>${whoGrid(true, fromKid)}`);
+    <p class="muted">${fromKid ? 'Tap your name. Everyone types their own PIN.' : 'Pick a kid. They type their own PIN. To come back, tap your name and type your PIN — you never need to sign out.'}</p>${whoGrid(true, false)}${exits}`);
 }
 /** v18: tapping the parent's name opens this menu (like the kid name tap). Lock is always first and always ends the parent session. */
 function parentMenuSheet() {
   const real = isReal(), on = remOk();
-  const lockSub = real && on ? 'Back to the lock screen. Your PIN opens the parent view again.' : 'Back to “Who’s using Centsible?” with the Family kiosk. A parent signs in again to come back.';
+  const lockSub = 'Back to “Who’s using Centsible?” with the Family kiosk.';
+  const kioskRow = E.choresOn(S) ? '<button type="button" class="set-row pm-kiosk" data-act="parentOpenKiosk"><span class="set-ic" aria-hidden="true">🖥️</span><span class="pm-t"><b>Open Family Kiosk</b><small>Lock parent view and open the family board.</small></span><span class="chev" aria-hidden="true">›</span></button>' : '';
   sheet(`<div class="sheet-h"><b>${esc((ui.parent && ui.parent.name) || 'Parent')}</b><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
   <div class="set-list pm-list">
+  ${kioskRow}
   <button type="button" class="set-row pm-lock" data-act="parentLock"><span class="set-ic" aria-hidden="true">🔒</span><span class="pm-t"><b>Lock</b><small>${lockSub}</small></span><span class="chev" aria-hidden="true">›</span></button>
   <button type="button" class="set-row" data-act="parentHandKid"><span class="set-ic" aria-hidden="true">🧒</span><span class="pm-t"><b>Hand to a kid</b><small>Pick a kid. They type their own PIN.</small></span><span class="chev" aria-hidden="true">›</span></button>
   ${real && !on ? '<button type="button" class="set-row" data-act="rememberNow"><span class="set-ic" aria-hidden="true">📌</span><span class="pm-t"><b>Remember this device</b><small>Open the parent view with just your PIN next time.</small></span><span class="chev" aria-hidden="true">›</span></button>' : ''}
@@ -711,7 +718,7 @@ function kidShell(inner) {
   const board = ui.boardMode || kitchenOn();
   return `<div class="shell kid" style="--c:${k.color}"><header class="top kid-top">
     <div class="top-id"><button class="who-btn" data-act="switchUser" data-tour="k-who" aria-label="${esc(k.name)}. Switch user">${avatar(k)}<b>${esc(k.name)} <span aria-hidden="true">▾</span></b></button></div>
-    <div class="top-actions"><button class="pill icon-btn" data-act="kidSettings" aria-label="Settings">⚙️</button>${board ? '<button class="pill switch-user" data-act="home">Done</button>' : ''}</div>
+    <div class="top-actions"><button type="button" class="pill switch-user kid-switch" data-act="switchUser" aria-haspopup="dialog" aria-label="Switch user, parent login, or family kiosk"><span aria-hidden="true">⇄</span> Switch</button><button class="pill icon-btn" data-act="kidSettings" aria-label="Settings">⚙️</button>${board ? '<button class="pill switch-user" data-act="home">Done</button>' : ''}</div>
   </header>
   <div class="content">${inner}</div>
   ${kidTabs(k)}</div>`;
@@ -1127,14 +1134,15 @@ function parentShell(inner) {
   const onSet = ui.ptab === 'settings', onChores = ui.ptab === 'chores' || ui.ptab === 'history';
   const peekKid = !onSet && !onChores && ui.pKid && S.kids[ui.pKid];
   let head, style = '', tabs = '';
+  const menuMini = `<div class="top-actions"><button type="button" class="who-btn parent-who parent-menu-mini" data-act="parentMenu" aria-haspopup="dialog" aria-label="Open parent menu to lock, switch, or open kiosk"><span class="avatar" style="--c:#1c5e66">${esc((ui.parent && ui.parent.emoji) || '🙂')}</span><b aria-hidden="true">▾</b></button></div>`;
   if (onSet) {
-    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="parentHome">‹ Home</button><b>Settings</b></div></div>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="parentHome">‹ Home</button><b>Settings</b></div></div>${menuMini}`;
   } else if (onChores) {
-    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="${ui.ptab === 'history' ? 'taskHistoryBack' : 'parentHome'}">${ui.ptab === 'history' ? '‹ Earn' : '‹ Home'}</button><b>${ui.ptab === 'history' ? 'Task history' : 'Earn'}</b></div></div>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="${ui.ptab === 'history' ? 'taskHistoryBack' : 'parentHome'}">${ui.ptab === 'history' ? '‹ Earn' : '‹ Home'}</button><b>${ui.ptab === 'history' ? 'Task history' : 'Earn'}</b></div></div>${menuMini}`;
   } else if (peekKid && !ui.pPreview) {
-    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="closePKid">‹ Family</button><div class="who-mini">${avatar(peekKid)}<span><b>${esc(peekKid.name)}</b><small class="pv">· parent view</small></span></div></div></div>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="closePKid">‹ Family</button><div class="who-mini">${avatar(peekKid)}<span><b>${esc(peekKid.name)}</b><small class="pv">· parent view</small></span></div></div></div>${menuMini}`;
   } else if (peekKid) {
-    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="pAdmin">‹ Parent view</button><div class="who-mini">${avatar(peekKid)}<b>${esc(peekKid.name)}</b><small class="pv">· preview</small></div></div></div>`;
+    head = `<div class="top-id"><div class="top-title"><button class="pill" data-act="pAdmin">‹ Parent view</button><div class="who-mini">${avatar(peekKid)}<b>${esc(peekKid.name)}</b><small class="pv">· preview</small></div></div></div>${menuMini}`;
     style = ` style="--c:${peekKid.color}"`;
     tabs = kidTabs(peekKid);
   } else {
@@ -3082,15 +3090,35 @@ const A = {
   async starUndo(el) { if (ui.screen !== 'parent') return true; await act('undoStar', { starId: el.dataset.id }); closeSheet(); toast('Star undone'); return true; },
   parentMenu() { if (ui.screen !== 'parent') return true; parentMenuSheet(); return true; },
   parentHandKid() { switchUserSheet(); return true; },
-  /** Menu Lock: always ends the parent session on the server too. Remembered: same as Lock now, then the PIN unlock screen. Not remembered: keep the pairing, land on the family login (kiosk card). */
+  /** Menu Lock: always ends the parent session on the server too, and always lands on "Who's using Centsible?" (also on a remembered device, so the Family kiosk is one tap away). */
   parentLock() {
     closeSheet();
     if (!isReal()) { ui.parent = null; ui.pKid = null; ui.screen = 'home'; ui.pin = ''; ui.pinErr = ''; render(); return true; }
-    if (!sess || sess.role !== 'parent') { ui.screen = 'home'; render(); return true; }
-    const remembered = remOk();
-    lockNow('');
-    if (remembered && ui.screen === 'home') { ui.screen = 'parentCode'; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null; render(); }
+    if (sess && sess.role === 'parent') lockNow('');
+    ui.screen = 'home'; ui.kid = null; ui.parent = null; ui.pKid = null; ui.pin = ''; ui.pinErr = ''; ui.parentPick = null; render();
     return true;
+  },
+  /** Menu "Open Family Kiosk": ends the parent session exactly like Lock (server logout + saved session cleared), then opens the kiosk board with no session. */
+  parentOpenKiosk() {
+    if (ui.screen !== 'parent') return true;
+    closeSheet();
+    if (isReal() && sess && sess.role === 'parent') lockNow('');
+    ui.parent = null; ui.pKid = null; ui.kid = null;
+    return A.openBoard();
+  },
+  /** Kid switcher "Parent login": ends the kid session, then the parent PIN / sign-in. */
+  kidParentLogin() {
+    closeSheet();
+    if (isReal() && sess) { const t = sess.token; apiCall('logout', { token: t }).catch(() => {}); sess = null; setJSON(SESSION_KEY, null); ui.identities = null; try { S = profileState(profiles); } catch (e) {} }
+    ui.kid = null; ui.boardMode = false;
+    return A.parentLogin();
+  },
+  /** Kid switcher "Family Kiosk": ends the kid session (openBoard logs it out), then opens the kiosk board. */
+  kidOpenKiosk() {
+    if (ui.screen !== 'kid') return true;
+    closeSheet();
+    ui.kid = null;
+    return A.openBoard();
   },
   pickWho(el) { closeSheet(); A.home(); A.pickKid(el); },
   pickWhoParent(el) {

@@ -1004,3 +1004,23 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .star-cap-chips label.chip-btn input,.star-unit-chips label.chip-btn input{position:absolute;opacity:0;width:1px;height:1px}
 .star-cap-chips label.chip-btn{min-width:44px;text-align:center;padding:8px 12px}
 .star-rule-preview{margin:4px 0 10px}
+/* v18 nav: compact parent menu on sub-screens, kid Switch pill, switcher exits */
+.parent-menu-mini{padding:3px 10px 3px 3px;gap:4px;min-height:40px}
+.parent-menu-mini .avatar{width:32px;height:32px;font-size:1.1rem}
+.parent-menu-mini b{font-size:1rem;line-height:1}
+.parent-top .top-title{flex-wrap:nowrap}
+.parent-top .top-title b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kid-switch{padding:8px 12px;font-size:.86rem;display:inline-flex;align-items:center;gap:4px}
+.kid-top .top-id{flex:1 1 auto;min-width:0}
+.kid-top .who-btn{min-width:0;max-width:100%}
+.sw-exits{margin-top:14px}
+.sw-exits .pm-t{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;text-align:left}
+.sw-exits .pm-t small{color:var(--muted);font-weight:600;font-size:.82rem;line-height:1.25}
+.sw-exits .set-row{border-width:2px}
+.sw-exits .sw-parent{border-color:var(--teal,#1c5e66)}
+@media(max-width:359px){.kid-switch{padding:7px 9px}}
+.shell.parent .parent-top{flex-wrap:nowrap}
+.shell.parent .parent-top .top-actions{flex:none}
+.shell.parent .parent-top .who-mini{min-width:0}
+.shell.parent .parent-top .who-mini>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:430px){.shell.parent .parent-top .top-title{gap:6px}.shell.parent .parent-top .who-mini .pv{display:none}.shell.parent .parent-top .pill{padding:8px 12px}}
