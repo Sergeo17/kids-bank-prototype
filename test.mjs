@@ -630,5 +630,15 @@ console.log('goal waterfall tests passed');
   assert.equal(E2.STARS_PAID_PER_WEEK, 5);
   assert.deepEqual(E2.SETTING_LIMITS.starWeekCents, [100, 500], 'weekly star value $1-$5');
   assert.ok(!/chore/i.test(fn('// ---------- v18 spot reward stars', 'const A = {').replace(/kidChores|Chores|chore-list/g, '')), 'star copy never says chores');
+  // stars v2: preset + details, kiosk visibility setting
+  const form = fn('function starGrantSheet(', 'function parentStarsCard');
+  assert.match(form, /name="preset"/, 'grant form keeps the preset separately from details');
+  assert.match(form, /Add details \(optional\)/, 'details field is optional extra details');
+  assert.ok(!/f\.elements\.reason\.value = el\.dataset\.t/.test(app), 'picking a preset never overwrites typed details');
+  assert.match(app, /kioskShowStars: fd\.get\('kioskShowStars'\) === 'on'/, 'Money rules Stars saves Show stars on kiosk');
+  assert.match(app, /Show stars on kiosk/, 'toggle label');
+  assert.match(foot, /showStars \? `<span class="star-ic"/, 'kiosk star counts follow the family setting');
+  assert.match(foot, /data-act="kioskStar"/, 'Give a star stays on the kiosk when stars are hidden');
+  assert.equal(E2.defaultSettings().kioskShowStars, true, 'kiosk stars shown by default');
   console.log('stars tests passed');
 }

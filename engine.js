@@ -98,7 +98,7 @@ export const enrichCharity = (c) => {
 };
 export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 200, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
   // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
-  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, perKidAllowance: false, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 25, starWeekCents: 500 });
+  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, perKidAllowance: false, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 25, starWeekCents: 500, kioskShowStars: true });
 
 export function newState(today) {
   return {
@@ -351,7 +351,7 @@ export function validateSettings(n, kids) {
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     if (!Number.isInteger(n[k]) || n[k] < lo || n[k] > hi) err('Check “' + k + '”: it should be a whole number from ' + lo + ' to ' + hi + '.');
   }
-  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals', 'teamBonusOn', 'choresOn', 'giftsOn', 'kidPhotosOn', 'perKidAllowance']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
+  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals', 'teamBonusOn', 'choresOn', 'giftsOn', 'kidPhotosOn', 'perKidAllowance', 'kioskShowStars']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
   const ka = n.kidAllowance;
   if (!ka || typeof ka !== 'object' || Array.isArray(ka)) err('Per-kid allowance must be a list.');
   for (const [kid, c] of Object.entries(ka)) {
@@ -1155,7 +1155,7 @@ export function choreBoard(s) {
   const sum = f => s.kidOrder.reduce((a, k) => a + f(k), 0);
   return { today: s.today, todayDate: ymdOfDay(s.today), dow: dow(s.today), weekStartDay: wk, showTotals: false,
     teamBonus: { on: bonusOn, pct }, kids, upForGrabs, openChores, pendingCount: approvals.length, approvals,
-    earnedTodayCents: sum(k => earned(k, s.today)), earnedWeekCents: sum(k => earned(k, wk)), suggestions: CHORE_SUGGESTIONS };
+    earnedTodayCents: sum(k => earned(k, s.today)), earnedWeekCents: sum(k => earned(k, wk)), suggestions: CHORE_SUGGESTIONS, kioskShowStars: !(s.settings && s.settings.kioskShowStars === false) };
 }
 
 // ---- Spot reward stars (v18) -----------------------------------------------------
@@ -1174,7 +1174,7 @@ export function grantStar(s, { kid, reason, by, source } = {}) {
   if (!s.kids[kid]) err('Pick a kid.');
   const r = String(reason ?? '').trim().replace(/\s+/g, ' ');
   if (!r) err('Write why, or pick one of the ideas.');
-  if (r.length > 80) err('Keep the reason short (80 letters or fewer).');
+  if (r.length > 160) err('Keep the reason short (160 letters or fewer).');
   s.stars = s.stars || [];
   const wk = allowanceWeekStart(s), before = liveStars(s, kid, wk).length;
   const st = { id: newStarId(s), kid, reason: r, by: by || '', day: s.today, at: Date.now(), weekStart: wk, source: source === 'kiosk' ? 'kiosk' : 'parent', undone: false, settled: false, paidCents: 0 };
@@ -1190,10 +1190,15 @@ export function undoStar(s, starId, by) {
   let reversed = 0;
   if (st.settled && st.paidCents > 0) {
     // Re-settle the week: the next bonus star (if any) takes its place.
-    const paidBefore = (s.stars || []).filter(x => x.kid === st.kid && x.weekStart === st.weekStart && x.settled).reduce((a, x) => a + (x.paidCents || 0), 0);
-    for (const x of s.stars) if (x.kid === st.kid && x.weekStart === st.weekStart && x.settled) x.paidCents = 0;
+    // Use the per-star amount that was actually paid for this week, not today's weekly value (which a parent may have changed since).
+    const week = (s.stars || []).filter(x => x.kid === st.kid && x.weekStart === st.weekStart && x.settled);
+    const paidBefore = week.reduce((a, x) => a + (x.paidCents || 0), 0);
+    const stored = week.map(x => x.unitCents).find(u => Number.isInteger(u) && u > 0);
+    const fromPaid = week.map(x => x.paidCents || 0).find(c => c > 0);
+    const unit = stored ?? fromPaid ?? starUnitCents(s); // legacy stars without a stored amount: today's weekly value / 5
+    for (const x of week) x.paidCents = 0;
     const live = liveStars(s, st.kid, st.weekStart);
-    live.forEach((x, i) => { x.paidCents = i < STARS_PAID_PER_WEEK ? (x.unitCents ?? starUnitCents(s)) : 0; });
+    live.forEach((x, i) => { x.paidCents = i < STARS_PAID_PER_WEEK ? unit : 0; x.unitCents = unit; });
     const paidAfter = live.reduce((a, x) => a + x.paidCents, 0);
     reversed = paidBefore - paidAfter;
     if (reversed > 0) addTx(s, { kid: st.kid, bucket: 'spend', cat: 'withdraw', type: 'stars', cents: -reversed, label: 'Star taken back', emoji: '⭐', note: st.reason, by: by || 'Bank', idemKey: 'star-undo:' + st.id });
@@ -1211,7 +1216,8 @@ export function settleStars(s, holdToday = false) {
       const unit = starUnitCents(s);
       const all = (s.stars || []).filter(x => x.kid === kid && x.weekStart === wk && !x.settled);
       const live = liveStars(s, kid, wk);
-      live.forEach((x, i) => { x.paidCents = i < STARS_PAID_PER_WEEK ? unit : 0; x.unitCents = unit; });
+      live.forEach((x, i) => { x.paidCents = i < STARS_PAID_PER_WEEK ? unit : 0; });
+      for (const x of all) x.unitCents = unit;
       for (const x of all) { x.settled = true; x.paidDay = s.today; if (x.undone) x.paidCents = 0; }
       const n = Math.min(STARS_PAID_PER_WEEK, live.length), cents = n * unit;
       if (cents > 0) addTx(s, { kid, bucket: 'spend', cat: 'deposit', type: 'stars', cents, label: 'Stars: ' + n + (n === 1 ? ' star' : ' stars'), emoji: '⭐', note: 'Star rewards for the week', by: 'Bank', idemKey: 'stars:' + kid + ':' + wk });
