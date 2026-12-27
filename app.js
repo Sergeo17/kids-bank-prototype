@@ -1409,8 +1409,8 @@ function boardView() {
   const sum = [waiting ? plural(waiting, 'task') + ' waiting for a parent' : '', b.earnedTodayCents ? 'Earned today ' + fmt(b.earnedTodayCents) : ''].filter(Boolean).join(' · ');
   const grid = tasks.length ? `<ul class="kiosk-grid">${tasks.map(i => kioskCard(i, b)).join('')}</ul>` : `<p class="board-hint kiosk-empty">No tasks right now. A parent can add one with + Add task.</p>`;
   const showStars = b.kioskShowStars !== false; // family setting "Show stars on kiosk" (default on); Give a star stays either way
-  const mine = (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}${showStars ? ': ' + starWord(kioskStars(k)) + ' this week' : ''}, open my bank${k.earnedAllowWeekCents ? ', earned ' + fmt(k.earnedAllowWeekCents) + ' this week' : ''}">${avatar(k)}<span class="kc-t"><b>${esc(k.name)}</b><small class="kc-stars">${k.earnedAllowWeekCents ? fmt(k.earnedAllowWeekCents) + (showStars ? ' · ' : '') : ''}${showStars ? `<span class="star-ic" aria-hidden="true">★</span> ${kioskStars(k)}` : ''}</small></span></button>`).join('')}<button class="btn kiosk-star" data-act="kioskStar">⭐ Give a star</button></footer>` : '';
-  return `<main class="board kiosk">${top}${sum ? `<p class="kiosk-sum">${sum}</p>` : ''}${grid}${mine}</main>`;
+  const mine = (b.kids || []).length ? `<footer class="kiosk-foot"><span>Open my bank</span>${b.kids.map(k => `<button class="kid-chip" data-act="boardKid" data-k="${esc(k.id)}" aria-label="${esc(k.name)}${showStars ? ': ' + starWord(kioskStars(k)) + ' this week' : ''}, open my bank${k.earnedAllowWeekCents ? ', earned ' + fmt(k.earnedAllowWeekCents) + ' this week' : ''}">${avatar(k)}<span class="kc-t"><b>${esc(k.name)}</b>${k.earnedAllowWeekCents ? `<small class="kc-stars">${fmt(k.earnedAllowWeekCents)}</small>` : ''}</span></button>`).join('')}<button class="btn kiosk-star" data-act="kioskStar">⭐ Give a star</button></footer>` : '';
+  return `<main class="board kiosk">${kioskStarsStrip(b)}${top}${sum ? `<p class="kiosk-sum">${sum}</p>` : ''}${grid}${mine}</main>`;
 }
 // "Who did this?": the kiosk never assumes a signed-in kid. Whoever taps Done says who they are.
 async function kioskCall(name, a) {
@@ -1977,7 +1977,7 @@ function rulesCards() {
   const giving = rcard('giving', '#d9a53a', '💛', 'Giving', s.giveOn === false ? '<b>Give jar is off</b>' : `<b>${matchText()}</b>${s.matchBps ? (s.matchCapCents ? ' · up to ' + fmt(s.matchCapCents) + ' a month' : '') : ''}`, s.giveOn === false ? '' : `${total - hidden} of ${total} places shown`, '', '', 'rules-give', 'Same match for every kid. It applies to money a kid moves into Give from Spend or Save. Gifts wait on your Home screen under “Ready to donate”; you pay the charity yourself.');
   const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 25;
   const chores = rcard('chores', '#1c5e66', '🧹', 'Earn', `New tasks pay <b>${fmt(def)}</b>`, 'Kids tap Done, you approve', '', '', 'rules-chores', 'Nothing is paid until a parent approves it.');
-  const stars = rcard('stars', '#c9a227', '⭐', 'Stars', `A full week of stars is worth <b>${fmt(E.starWeekCents(S))}</b>`, `${fmt(E.starUnitCents(S))} per star · first 5 stars a week count · stars ${S.settings.kioskShowStars === false ? 'hidden on' : 'shown on'} the kiosk`, '', '', 'rules-stars', 'Parents give stars for doing something great. Star dollars are paid into Spend on allowance day. Stars after the 5th that week are bonus recognition with no dollars.');
+  const stars = rcard('stars', '#c9a227', '⭐', 'Stars', `Up to <b>${E.starPaidCap(S)} paid ${E.starPaidCap(S) === 1 ? 'star' : 'stars'}</b> a week`, `${fmt(E.starUnitCents(S))} per star · up to ${fmt(E.starWeekMaxCents(S))}/wk · stars ${S.settings.kioskShowStars === false ? 'hidden on' : 'shown on'} the kiosk`, '', '', 'rules-stars', starRuleText() + ' Star dollars are paid into Spend on allowance day.');
   const featRow = (key, ic, name, desc, on) => `<div class="feat-row"><div class="feat-t"><b>${ic} ${name}</b>${tip(desc)}</div><label class="switch"><input type="checkbox" data-act="featureToggle" data-k="${key}" ${on ? 'checked' : ''} aria-label="${name}"><span class="knob"></span><span class="sw-l">${on ? 'On' : 'Off'}</span></label></div>`;
   const features = `<section class="rc" id="rules-features" style="--ac:#6c5ce7" data-tour="rules-features" data-g="features"><div class="rc-h"><span class="rc-ic" aria-hidden="true">🧩</span><b>Features${tip('Turn on what your family wants. Nothing is deleted when something is off, and turning it back on brings everything back.')}</b></div>
     ${featRow('kidPhotosOn', '📷', 'Goal photos', 'Kids can add a photo to a savings goal. You can always add one yourself.', S.settings.kidPhotosOn !== false)}${featRow('choresOn', '🧹', 'Earn', 'Tasks kids can do to earn money, plus the family board and shared iPad mode.', E.choresOn(S))}${featRow('giftsOn', '🎁', 'Sister gifts', 'Gift envelopes and sending money to a sister.', E.giftsOn(S))}</section>`;
@@ -2084,8 +2084,11 @@ function ruleSheet(g) {
       + `<h4 class="sh-sub">Places kids can give${tip('Uncheck one to hide it from kids. Add your own under “Places to give”.')}</h4><div class="check-list">${chRows}</div>`;
   } else if (g === 'stars') {
     title = '⭐ Stars';
-    body = fld('Weekly star value', 'What 5 stars in a week are worth, from $1 to $5. Split evenly over the 5 stars. Paid into Spend on allowance day.', `<div class="chips" role="radiogroup" aria-label="Weekly star value">${[100, 200, 300, 400, 500].map(v => `<label class="chip-btn"><input type="radio" name="starWeek" value="${v}" ${E.starWeekCents(S) === v ? 'checked' : ''}> ${fmt(v)}</label>`).join('')}</div>`, true)
-      + fld('Show stars on kiosk', 'Kids see their stars for the week next to their name on the family kiosk. Turn this off to hide them. Parents can still give a star from the kiosk with their PIN.', swf('kioskShowStars', S.settings.kioskShowStars !== false, 'On'), true);
+    const cap = E.starPaidCap(S), unit = E.starUnitCents(S), units = [...new Set([25, 50, 75, 100, 150, 200, unit])].sort((a, b) => a - b);
+    body = fld('Paid stars a week', 'How many stars a week can earn money, for each kid. Paid into Spend on allowance day.', `<div class="chips star-cap-chips" role="radiogroup" aria-label="Paid stars a week">${Array.from({ length: 10 }, (_, i) => i + 1).map(v => `<label class="chip-btn"><input type="radio" name="starWeekCap" value="${v}" ${cap === v ? 'checked' : ''}> ${v}</label>`).join('')}</div>`, true)
+      + fld('Amount per star', 'What each paid star is worth.', `<div class="chips star-unit-chips" role="radiogroup" aria-label="Amount per star">${units.map(v => `<label class="chip-btn"><input type="radio" name="starUnit" value="${v}" ${unit === v ? 'checked' : ''}> ${fmt(v)}</label>`).join('')}</div>`, true)
+      + `<p class="info star-rule-preview" data-starprev aria-live="polite">${esc(starRuleText(cap, unit))}</p>`
+      + fld('Show stars on kiosk', 'Kids see their stars for the week at the top of the family kiosk. Turn this off to hide them. Parents can still give a star from the kiosk with their PIN.', swf('kioskShowStars', S.settings.kioskShowStars !== false, 'On'), true);
   } else {
     title = '🧹 Earn';
     const tp = Number.isInteger(s.teamBonusPct) ? s.teamBonusPct : 50, def = Number.isInteger(s.choreDefaultCents) ? s.choreDefaultCents : 25;
@@ -2127,9 +2130,10 @@ function readRules(fd) {
     return out;
   }
   if (g === 'stars') {
-    const v = parseInt(String(fd.get('starWeek') || ''), 10);
-    if (![100, 200, 300, 400, 500].includes(v)) throw new Error('Pick $1 to $5.');
-    return { starWeekCents: v, kioskShowStars: fd.get('kioskShowStars') === 'on' };
+    const cap = parseInt(String(fd.get('starWeekCap') || ''), 10), unit = parseInt(String(fd.get('starUnit') || ''), 10);
+    if (!Number.isInteger(cap) || cap < 1 || cap > 10) throw new Error('Pick 1 to 10 paid stars a week.');
+    if (!Number.isInteger(unit) || unit < 25 || unit > 500) throw new Error('Pick an amount per star.');
+    return { starWeekCap: cap, starUnitCents: unit, kioskShowStars: fd.get('kioskShowStars') === 'on' };
   }
   throw new Error('Pick something to edit.');
 }
@@ -2607,11 +2611,32 @@ function starComboPaint(f) {
   out.textContent = r && fd.get('preset') && String(fd.get('reason') || '').trim() ? 'Will show as: ' + r : '';
 }
 document.addEventListener('input', e => { const f = e.target && e.target.closest && e.target.closest('form.star-form'); if (f) starComboPaint(f); });
+// Stars edit sheet: keep the plain-language rule in step with the picked paid-stars-a-week and amount per star.
+document.addEventListener('change', e => { const i = e.target; if (!i || !i.matches || !i.matches('input[name=starWeekCap], input[name=starUnit]')) return; const f = i.form; const out = f && f.querySelector('[data-starprev]'); if (!out) return; const fd = new FormData(f); out.textContent = starRuleText(parseInt(String(fd.get('starWeekCap') || '5'), 10), parseInt(String(fd.get('starUnit') || '100'), 10)); });
 const starPresets = () => (isReal() && Array.isArray(S.starPresets) && S.starPresets.length ? S.starPresets : E.STAR_PRESETS);
 const starDayName = () => E.DOWS[Number.isInteger(S.settings.allowanceDow) ? S.settings.allowanceDow : 0];
 function starDots(w) {
-  const dots = Array.from({ length: E.STARS_PAID_PER_WEEK }, (_, i) => `<i class="sd${i < w.counting ? ' on' : ''}">★</i>`).join('');
-  return `<span class="star-dots" aria-label="${w.counting} of ${E.STARS_PAID_PER_WEEK} stars this week">${dots}</span>${w.bonus ? `<span class="star-bonus">+${w.bonus} bonus</span>` : ''}`;
+  const max = Number.isInteger(w.max) && w.max > 0 ? w.max : E.STARS_PAID_PER_WEEK;
+  const dots = Array.from({ length: max }, (_, i) => `<i class="sd${i < w.counting ? ' on' : ''}">★</i>`).join('');
+  return `<span class="star-dots" aria-label="${w.counting} of ${max} paid stars this week">${dots}</span>${w.bonus ? `<span class="star-bonus">+${w.bonus} bonus</span>` : ''}`;
+}
+/** Plain-language star rule: paid stars a week, amount each, weekly max, and that extras still show but aren't paid. */
+function starRuleText(cap = E.starPaidCap(S), unit = E.starUnitCents(S)) {
+  const stars = n => n + (n === 1 ? ' star' : ' stars');
+  return 'Up to ' + cap + ' paid ' + (cap === 1 ? 'star' : 'stars') + ' a week (' + fmt(unit) + ' each, up to ' + fmt(cap * unit) + '/wk). Kids can earn more than ' + stars(cap) + '—extras still show on their board, they just aren’t paid.';
+}
+const kioskStarCap = b => Number.isInteger(b && b.starWeekCap) && b.starWeekCap > 0 ? b.starWeekCap : (isReal() ? E.STARS_PAID_PER_WEEK : E.starPaidCap(S));
+/** Kiosk: each kid's stars this week, drawn as stars, above the Tasks to earn heading. Hidden when the family turns off Show stars on kiosk. */
+function kioskStarsStrip(b) {
+  if (!b || b.kioskShowStars === false || !(b.kids || []).length) return '';
+  const cap = kioskStarCap(b);
+  const rows = b.kids.map(k => {
+    const n = kioskStars(k), paid = Math.min(n, cap), extra = Math.max(0, n - cap);
+    const slots = Array.from({ length: cap }, (_, i) => '<i class="ks' + (i < paid ? ' on' : '') + '" aria-hidden="true">★</i>').join('');
+    const more = extra > 0 ? '<span class="ks-extra" aria-hidden="true">' + (extra <= 3 ? Array.from({ length: extra }, () => '<i class="ks on extra">★</i>').join('') : '<i class="ks on extra">★</i>') + '<b>+' + extra + '</b></span>' : '';
+    return '<li class="ks-kid" style="--c:' + (k.color || '#c9a227') + '">' + avatar(k) + '<b class="ks-name">' + esc(k.name) + '</b><span class="ks-stars" role="img" aria-label="' + esc(k.name) + ': ' + starWord(n) + ' this week' + (extra ? ', ' + extra + ' more than the ' + cap + ' paid' : '') + '">' + slots + more + '</span><span class="ks-n">' + starWord(n) + '</span></li>';
+  }).join('');
+  return '<section class="kiosk-stars" aria-label="Stars this week"><div class="ks-h"><span aria-hidden="true">⭐</span> Stars this week</div><ul class="ks-list">' + rows + '</ul></section>';
 }
 /** Kid Home / Earn: quiet stars card. */
 function kidStarsCard(k, peek) {
@@ -2629,7 +2654,7 @@ function starLedgerList(kid, parent) {
   for (const x of rows) {
     if (x.day !== lastDay) { html += (lastDay !== null ? '</ul></section>' : '') + `<section class="card hist-day"><div class="card-h"><b>${esc(x.day === S.today ? 'Today' : x.day === S.today - 1 ? 'Yesterday' : fmtDay(x.day))}</b></div><ul class="chore-list hist-list">`; lastDay = x.day; }
     const k = S.kids[x.kid];
-    const status = x.undone ? '<span class="star-st undone">Undone</span>' : x.bonus ? '<span class="star-st bonus">Bonus · no dollars</span>' : `<span class="star-st">${x.settled ? 'Paid' : 'Counts'} · ${fmt(x.cents)}</span>`;
+    const status = x.undone ? '<span class="star-st undone">Undone</span>' : x.bonus ? '<span class="star-st bonus">Bonus · unpaid</span>' : `<span class="star-st">${x.settled ? 'Paid' : 'Counts'} · ${fmt(x.cents)}</span>`;
     html += `<li class="star-row${x.undone ? ' is-undone' : ''}"><span class="star-ic${x.bonus || x.undone ? ' dim' : ''}" aria-hidden="true">★</span><div class="tx-m"><b>${esc(x.reason)}</b><small>${parent && k ? esc(k.name) + ' · ' : ''}${x.by ? 'from ' + esc(x.by) : ''}${x.source === 'kiosk' ? ' · kiosk' : ''}</small></div>${status}${parent && !x.undone ? `<button class="btn small" data-act="starUndoAsk" data-id="${esc(x.id)}">Undo</button>` : ''}</li>`;
   }
   return html + '</ul></section>';
@@ -2649,13 +2674,13 @@ function starGrantSheet(mode, kid) {
   <input type="hidden" name="preset" value="">
   <input name="reason" maxlength="120" placeholder="Add details (optional)" autocomplete="off" aria-label="More details (optional)">
   <p class="fine star-combo" aria-live="polite"></p>
-  <p class="fine">The first 5 stars each week count toward dollars, paid on ${starDayName()}. More stars are bonus recognition.</p>
+  <p class="fine">Up to ${E.starPaidCap(S)} ${E.starPaidCap(S) === 1 ? 'star counts' : 'stars count'} toward dollars each week, paid on ${starDayName()}. More stars still show, they just aren’t paid.</p>
   <p class="form-err" role="alert"></p>
   <button class="btn primary wide" type="submit">${mode === 'kiosk' ? 'Next: parent PIN' : 'Give star'}</button></form>`);
 }
 function parentStarsCard() {
   const rows = kidList().map(k => { const w = starWeekOf(k.id); return `<li class="star-kid-row" style="--c:${k.color}">${avatar(k)}<b>${esc(k.name)}</b>${starDots(w)}<span class="star-week-n">${w.count}</span></li>`; }).join('');
-  return `<section class="card stars-sum"><div class="card-h"><b>${STAR} Stars</b><button class="link" data-act="starHistoryAll">Star history ›</button></div><p class="muted">Spot rewards for doing something great. Up to 5 stars a week count toward dollars.</p><ul class="star-kids-list">${rows}</ul><div class="actions"><button class="btn primary" data-act="starGrant">⭐ Give a star</button></div></section>`;
+  return `<section class="card stars-sum"><div class="card-h"><b>${STAR} Stars</b><button class="link" data-act="starHistoryAll">Star history ›</button></div><p class="muted">Spot rewards for doing something great. Up to ${E.starPaidCap(S)} ${E.starPaidCap(S) === 1 ? 'star' : 'stars'} a week ${E.starPaidCap(S) === 1 ? 'counts' : 'count'} toward dollars.</p><ul class="star-kids-list">${rows}</ul><div class="actions"><button class="btn primary" data-act="starGrant">⭐ Give a star</button></div></section>`;
 }
 
 const A = {

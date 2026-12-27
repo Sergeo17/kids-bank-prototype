@@ -359,12 +359,18 @@ export function validateSettings(n, kids) {
     if (!Number.isInteger(c) || c < 0 || c > 50000) err('A kid’s allowance must be $0 to $500.');
   }
   if (!Array.isArray(n.hiddenCharities) || n.hiddenCharities.some(x => typeof x !== 'string' || x.length > 60) || n.hiddenCharities.length > 100) err('Check the list of hidden charities.');
+  // v18 stars v3: optional per-family paid stars per week and amount per star. Unset = legacy weekly value split over 5.
+  if (n.starWeekCap !== undefined && n.starWeekCap !== null && (!Number.isInteger(n.starWeekCap) || n.starWeekCap < 1 || n.starWeekCap > 10)) err('Paid stars a week should be a whole number from 1 to 10.');
+  if (n.starUnitCents !== undefined && n.starUnitCents !== null && (!Number.isInteger(n.starUnitCents) || n.starUnitCents < 25 || n.starUnitCents > 500 || n.starUnitCents % 5 !== 0)) err('The amount per star should be $0.25 to $5.00, in 5¢ steps.');
 }
 export function updateSettings(s, patch) {
   const n = { ...defaultSettings(), ...s.settings, ...patch };
   validateSettings(n, s.kidOrder);
+  // An older app that only changes the weekly star value goes back to the legacy rule (that value split over 5).
+  if (patch && patch.starWeekCents !== undefined && patch.starWeekCap === undefined && patch.starUnitCents === undefined && s.settings && s.settings.starWeekCents !== patch.starWeekCents) { delete n.starWeekCap; delete n.starUnitCents; }
+  for (const k of ['starWeekCap', 'starUnitCents']) if (n[k] === null) delete n[k];
   // Only known keys are kept.
-  const known = Object.keys(defaultSettings()).concat(['charityExampleOnly']);
+  const known = Object.keys(defaultSettings()).concat(['charityExampleOnly', 'starWeekCap', 'starUnitCents']);
   s.settings = Object.fromEntries(Object.entries(n).filter(([k]) => known.includes(k)));
   return s.settings;
 }
@@ -1155,17 +1161,22 @@ export function choreBoard(s) {
   const sum = f => s.kidOrder.reduce((a, k) => a + f(k), 0);
   return { today: s.today, todayDate: ymdOfDay(s.today), dow: dow(s.today), weekStartDay: wk, showTotals: false,
     teamBonus: { on: bonusOn, pct }, kids, upForGrabs, openChores, pendingCount: approvals.length, approvals,
-    earnedTodayCents: sum(k => earned(k, s.today)), earnedWeekCents: sum(k => earned(k, wk)), suggestions: CHORE_SUGGESTIONS, kioskShowStars: !(s.settings && s.settings.kioskShowStars === false) };
+    earnedTodayCents: sum(k => earned(k, s.today)), earnedWeekCents: sum(k => earned(k, wk)), suggestions: CHORE_SUGGESTIONS, kioskShowStars: !(s.settings && s.settings.kioskShowStars === false), starWeekCap: starPaidCap(s) };
 }
 
 // ---- Spot reward stars (v18) -----------------------------------------------------
 // A parent gives a kid a star for doing something great. Stars belong to the allowance week they were given in
-// (allowanceDow, Sunday if unset). The first STARS_PAID_PER_WEEK stars per kid per week count toward dollars; later ones
+// (allowanceDow, Sunday if unset). The first paid stars per kid per week (starWeekCap, default 5) count toward dollars; later ones
 // are bonus recognition (shown, no dollars). The week's star dollars are paid on the next allowance day, into Spend.
 export const STARS_PAID_PER_WEEK = 5;
 export const STAR_PRESETS = ['Being kind to your sister', 'Avoiding a fight', 'Being super helpful'];
 export const starWeekCents = s => { const v = s.settings && s.settings.starWeekCents; return Number.isInteger(v) && v >= 100 && v <= 500 ? v : 500; };
-export const starUnitCents = s => Math.round(starWeekCents(s) / STARS_PAID_PER_WEEK);
+/** Paid stars per kid per allowance week. Families that never set it keep the legacy 5. */
+export const starPaidCap = s => { const v = s.settings && s.settings.starWeekCap; return Number.isInteger(v) && v >= 1 && v <= 10 ? v : STARS_PAID_PER_WEEK; };
+/** Amount each paid star is worth. Unset: the legacy weekly star value split evenly over 5. */
+export const starUnitCents = s => { const v = s.settings && s.settings.starUnitCents; return Number.isInteger(v) && v >= 25 && v <= 500 ? v : Math.round(starWeekCents(s) / STARS_PAID_PER_WEEK); };
+/** Most a kid can earn from stars in one allowance week. */
+export const starWeekMaxCents = s => starPaidCap(s) * starUnitCents(s);
 const starWeekOf = (s, day) => { const a = s.settings && Number.isInteger(s.settings.allowanceDow) ? s.settings.allowanceDow : 0; return day - ((dow(day) - a + 7) % 7); };
 const liveStars = (s, kid, wk) => (s.stars || []).filter(x => x.kid === kid && x.weekStart === wk && !x.undone).sort((a, b) => (a.at - b.at) || String(a.id).localeCompare(String(b.id)));
 const newStarId = s => { s.starSeq = (s.starSeq || 0) + 1; return 'star-' + Date.now().toString(36) + '-' + s.starSeq + '-' + Math.random().toString(36).slice(2, 8); };
@@ -1179,7 +1190,7 @@ export function grantStar(s, { kid, reason, by, source } = {}) {
   const wk = allowanceWeekStart(s), before = liveStars(s, kid, wk).length;
   const st = { id: newStarId(s), kid, reason: r, by: by || '', day: s.today, at: Date.now(), weekStart: wk, source: source === 'kiosk' ? 'kiosk' : 'parent', undone: false, settled: false, paidCents: 0 };
   s.stars.push(st);
-  return { star: st, bonus: before >= STARS_PAID_PER_WEEK, weekCount: before + 1 };
+  return { star: st, bonus: before >= starPaidCap(s), weekCount: before + 1 };
 }
 /** Undo a star given by mistake. Before the week is paid it simply stops counting; after payout the paid dollars are taken back. The ledger keeps the row, marked undone. */
 export function undoStar(s, starId, by) {
@@ -1198,7 +1209,7 @@ export function undoStar(s, starId, by) {
     const unit = stored ?? fromPaid ?? starUnitCents(s); // legacy stars without a stored amount: today's weekly value / 5
     for (const x of week) x.paidCents = 0;
     const live = liveStars(s, st.kid, st.weekStart);
-    live.forEach((x, i) => { x.paidCents = i < STARS_PAID_PER_WEEK ? unit : 0; x.unitCents = unit; });
+    live.forEach((x, i) => { x.paidCents = i < starPaidCap(s) ? unit : 0; x.unitCents = unit; });
     const paidAfter = live.reduce((a, x) => a + x.paidCents, 0);
     reversed = paidBefore - paidAfter;
     if (reversed > 0) addTx(s, { kid: st.kid, bucket: 'spend', cat: 'withdraw', type: 'stars', cents: -reversed, label: 'Star taken back', emoji: '⭐', note: st.reason, by: by || 'Bank', idemKey: 'star-undo:' + st.id });
@@ -1216,10 +1227,10 @@ export function settleStars(s, holdToday = false) {
       const unit = starUnitCents(s);
       const all = (s.stars || []).filter(x => x.kid === kid && x.weekStart === wk && !x.settled);
       const live = liveStars(s, kid, wk);
-      live.forEach((x, i) => { x.paidCents = i < STARS_PAID_PER_WEEK ? unit : 0; });
+      live.forEach((x, i) => { x.paidCents = i < starPaidCap(s) ? unit : 0; });
       for (const x of all) x.unitCents = unit;
       for (const x of all) { x.settled = true; x.paidDay = s.today; if (x.undone) x.paidCents = 0; }
-      const n = Math.min(STARS_PAID_PER_WEEK, live.length), cents = n * unit;
+      const n = Math.min(starPaidCap(s), live.length), cents = n * unit;
       if (cents > 0) addTx(s, { kid, bucket: 'spend', cat: 'deposit', type: 'stars', cents, label: 'Stars: ' + n + (n === 1 ? ' star' : ' stars'), emoji: '⭐', note: 'Star rewards for the week', by: 'Bank', idemKey: 'stars:' + kid + ':' + wk });
       ev.push({ day: s.today, kind: 'stars', kid, cents, stars: live.length });
     }
@@ -1229,8 +1240,8 @@ export function settleStars(s, holdToday = false) {
 /** This week's stars for one kid. */
 export function starWeek(s, kid) {
   const wk = allowanceWeekStart(s), live = liveStars(s, kid, wk), unit = starUnitCents(s);
-  const counting = Math.min(STARS_PAID_PER_WEEK, live.length);
-  return { weekStart: wk, count: live.length, counting, bonus: Math.max(0, live.length - STARS_PAID_PER_WEEK), unitCents: unit, weekCents: starWeekCents(s), pendingCents: counting * unit, max: STARS_PAID_PER_WEEK };
+  const counting = Math.min(starPaidCap(s), live.length);
+  return { weekStart: wk, count: live.length, counting, bonus: Math.max(0, live.length - starPaidCap(s)), unitCents: unit, weekCents: starWeekMaxCents(s), pendingCents: counting * unit, max: starPaidCap(s) };
 }
 /** Star ledger rows, newest first. kid null = every kid. Each row says whether it counts for dollars or is bonus recognition. */
 export function starLedger(s, kid = null) {
@@ -1239,7 +1250,7 @@ export function starLedger(s, kid = null) {
   for (const x of sorted) {
     let n = 0;
     if (!x.undone) { const k = x.kid + ':' + x.weekStart; n = (rank.get(k) || 0) + 1; rank.set(k, n); }
-    const bonus = !x.undone && n > STARS_PAID_PER_WEEK;
+    const bonus = !x.undone && n > starPaidCap(s);
     const unit = x.settled && x.unitCents ? x.unitCents : starUnitCents(s);
     out.push({ ...x, nth: n, bonus, cents: x.undone || bonus ? 0 : (x.settled ? x.paidCents : unit) });
   }

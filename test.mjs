@@ -613,7 +613,6 @@ console.log('goal waterfall tests passed');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
   // kiosk: kid names with weekly star counts, and Give a star, without hiding tasks
   const foot = app.slice(app.indexOf('<footer class="kiosk-foot">'), app.indexOf('</footer>', app.indexOf('<footer class="kiosk-foot">')));
-  assert.match(foot, /kc-stars/, 'kiosk shows weekly star counts by kid name');
   assert.match(foot, /data-act="kioskStar"/, 'kiosk has Give a star');
   assert.match(foot, /esc\(k\.name\)/, 'kiosk still shows kid names');
   // kiosk grant: form first, then the parent picker + PIN, one-shot kioskGrantStar, no parent session
@@ -637,7 +636,15 @@ console.log('goal waterfall tests passed');
   assert.ok(!/f\.elements\.reason\.value = el\.dataset\.t/.test(app), 'picking a preset never overwrites typed details');
   assert.match(app, /kioskShowStars: fd\.get\('kioskShowStars'\) === 'on'/, 'Money rules Stars saves Show stars on kiosk');
   assert.match(app, /Show stars on kiosk/, 'toggle label');
-  assert.match(foot, /showStars \? `<span class="star-ic"/, 'kiosk star counts follow the family setting');
+  // stars v3: stars strip above "Tasks to earn", no duplicate tiny star count in the footer
+  assert.ok(!/star-ic|kioskStars\(k\)\}\s*<\/small>/.test(foot) && !foot.includes('${kioskStars(k)}'), 'footer no longer repeats the tiny star count');
+  const strip = fn('function kioskStarsStrip(', '/** Kid Home / Earn: quiet stars card. */');
+  assert.match(strip, /b\.kioskShowStars === false[\s\S]*return ''/, 'stars strip hidden when Show stars on kiosk is off');
+  assert.match(strip, /class="ks' \+ \(i < paid \? ' on' : ''\)/, 'strip draws filled and unfilled stars');
+  assert.match(strip, /ks-extra/, 'strip shows stars beyond the paid cap');
+  assert.match(app, /<main class="board kiosk">\$\{kioskStarsStrip\(b\)\}\$\{top\}/, 'stars strip sits above the Tasks to earn heading');
+  assert.match(app, /starWeekCap: cap, starUnitCents: unit/, 'Money rules Stars saves paid stars a week and amount per star');
+  assert.match(app, /aren’t paid|aren't paid/, 'copy says extra stars are not paid');
   assert.match(foot, /data-act="kioskStar"/, 'Give a star stays on the kiosk when stars are hidden');
   assert.equal(E2.defaultSettings().kioskShowStars, true, 'kiosk stars shown by default');
   console.log('stars tests passed');
