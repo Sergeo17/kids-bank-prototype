@@ -3554,11 +3554,28 @@ document.addEventListener('input', e => {
 });
 
 document.addEventListener('keydown', e => { if (ui.tour) { if (e.key === 'Escape') endTour(false); else if (e.key === 'ArrowRight' || e.key === 'Enter') { tourGo(1); e.preventDefault(); } else if (e.key === 'ArrowLeft') tourGo(-1); return; }
-  if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'Backspace') { e.preventDefault(); pinEntry('back'); }
-  else if (e.key === 'Enter') { e.preventDefault(); pinEntry('ok'); }
-  else if (/^[0-9]$/.test(e.key)) { e.preventDefault(); pinEntry(e.key); }
+  // Never steal keys from a text field (Give a star details, Add task, Change PIN, ...).
+  const typing = el => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || '') || el.isContentEditable);
+  if (typing(e.target) || typing(document.activeElement)) return;
+  const digit = /^[0-9]$/.test(e.key) ? e.key : (/^Numpad[0-9]$/.test(e.code || '') && /^[0-9]$/.test(e.key) ? e.key : null);
+  const enter = e.key === 'Enter';
+  const root = document.querySelector('#sheet-root');
+  const sheetOpen = !!(root && root.querySelector('.sheet'));
+  // Kiosk parent PIN sheet (Give a star, Approve/Not yet, Add task, Parents): same as tapping its keypad.
+  if (ui.kp && ui.kp.stage === 'pin' && root && root.querySelector('.kp .keypad')) {
+    if (digit != null) { e.preventDefault(); A.kpKey({ dataset: { v: digit } }); }
+    else if (e.key === 'Backspace') { e.preventDefault(); A.kpKey({ dataset: { v: 'back' } }); }
+    else if (enter) { e.preventDefault(); if (!kpLen() && root.querySelector('.kp .key-ok')) A.kpKey({ dataset: { v: 'ok' } }); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeSheet(); }
+    return;
+  }
+  if (sheetOpen) return; // some other sheet is open: leave the keys alone
+  if (ui.screen !== 'pin' && ui.screen !== 'parentCode') return;
+  if (digit != null) { e.preventDefault(); pinEntry(digit); }
+  else if (e.key === 'Backspace') { e.preventDefault(); pinEntry('back'); }
+  else if (enter) { e.preventDefault(); if (document.querySelector('#app .key-ok')) pinEntry('ok'); }
+  else if (e.key === 'Escape') { const back = document.querySelector('#app main.pin [data-act="home"]'); if (back) { e.preventDefault(); back.click(); } }
 });
 document.addEventListener('submit', e => {
   const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();

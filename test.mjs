@@ -476,7 +476,7 @@ console.log('goal waterfall tests passed');
   assert.match(add, /kioskPinSheet\('add'\)/);
   assert.match(app, /kioskParents\(\) \{ kioskPinSheet\('exit'\); return true; \}/, 'Parents asks for a parent PIN');
   assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
-  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish)/);
+  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin)/);
   console.log('kiosk safe tests passed');
 }
 
@@ -495,7 +495,7 @@ console.log('goal waterfall tests passed');
   assert.match(hv, /together/); assert.match(hv, /'Waiting'/); assert.match(hv, /'Not yet'/); assert.match(hv, /'Paid ✓'/);
   assert.doesNotMatch(hv, /choreApprove|approveBtns/, 'history has no approval controls');
   assert.match(eng, /it\.doneAt = Date\.now\(\)/); assert.match(eng, /it\.decidedAt = Date\.now\(\)/);
-  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish)/);
+  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin)/);
   // engine: timestamps recorded
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -522,7 +522,7 @@ console.log('goal waterfall tests passed');
   assert.doesNotMatch(kp, /choreApprove|choreNo/, 'kiosk edit panel never approves without a PIN'); assert.match(kp, /kioskApprove[^>]*data-d=[^>]*>Parent: Approve/, 'quiet Parent: Approve (PIN)');
   assert.match(kp, /We both did it/);
   assert.match(eng, /export function reassignChore/);
-  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu|stars|nav|polish)/);
+  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin)/);
   // engine
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -592,7 +592,7 @@ console.log('goal waterfall tests passed');
   const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
-  assert.match(sw, /centsible-v18-(stars|nav|polish)/);
+  assert.match(sw, /centsible-v18-(stars|nav|polish|kbd-pin)/);
   const shell = fn('function parentShell(', 'function parentOverview');
   assert.match(shell, /class="who-btn parent-who" data-act="parentMenu"[\s\S]*▾/, 'parent name is a button with a chevron');
   const menu = fn('function parentMenuSheet()', 'function rememberSheet()');
@@ -662,7 +662,7 @@ console.log('goal waterfall tests passed');
   const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
-  assert.match(sw, /centsible-v18-(nav|polish)/);
+  assert.match(sw, /centsible-v18-(nav|polish|kbd-pin)/);
   const menu = fn('function parentMenuSheet()', 'function rememberSheet()');
   assert.match(menu, /data-act="parentOpenKiosk"[\s\S]*<b>Open Family Kiosk<\/b><small>Lock parent view and open the family board\.<\/small>/, 'Open Family Kiosk with subtitle');
   assert.match(menu, /data-act="parentHandKid"[\s\S]*Hand to a kid/, 'Hand to a kid stays');
@@ -692,4 +692,26 @@ console.log('goal waterfall tests passed');
   assert.match(kk, /A\.openBoard\(\)/, 'kid Family Kiosk opens the board and ends the kid session via openBoard');
   assert.match(fn('  openBoard() {', '  closeBoard()'), /sess = null; setJSON\(SESSION_KEY, null\)/, 'opening the kiosk clears the saved session');
   console.log('navigation tests passed');
+}
+
+{ // v18 keyboard PIN entry: physical keyboard works on the PIN screens and on the kiosk parent PIN sheet
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
+  assert.match(sw, /centsible-v18-kbd-pin/);
+  const h = app.slice(app.lastIndexOf("document.addEventListener('keydown', e => { if (ui.tour)"));
+  const body = h.slice(0, h.indexOf('\n});') + 4);
+  assert.match(body, /typing\(e\.target\) \|\| typing\(document\.activeElement\)\) return/, 'never hijacks typing in an input/textarea/select');
+  assert.match(body, /INPUT\|TEXTAREA\|SELECT/);
+  assert.match(body, /e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey\) return/);
+  assert.match(body, /ui\.kp && ui\.kp\.stage === 'pin'[^\n]*\.kp \.keypad/, 'kiosk parent PIN sheet (Give a star etc.) takes keyboard digits');
+  assert.match(body, /A\.kpKey\(\{ dataset: \{ v: digit \} \}\)/, 'sheet digits go through the same kpKey handler as taps');
+  assert.match(body, /A\.kpKey\(\{ dataset: \{ v: 'back' \} \}\)/, 'sheet Backspace');
+  assert.match(body, /A\.kpKey\(\{ dataset: \{ v: 'ok' \} \}\)/, 'sheet Enter submits when OK is shown');
+  assert.match(body, /if \(sheetOpen\) return/, 'other open sheets are left alone');
+  assert.match(body, /ui\.screen !== 'pin' && ui\.screen !== 'parentCode'\) return/, 'kid PIN and parent login PIN screens');
+  assert.match(body, /pinEntry\(digit\)/); assert.match(body, /pinEntry\('back'\)/); assert.match(body, /pinEntry\('ok'\)/);
+  assert.match(body, /e\.key === 'Escape'[^\n]*closeSheet\(\)/, 'Escape closes the kiosk PIN sheet');
+  assert.ok((body.match(/e\.preventDefault\(\)/g) || []).length >= 6, 'keys are preventDefault-ed so a focused keypad button does not double-fire');
+  console.log('keyboard PIN tests passed');
 }
