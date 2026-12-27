@@ -2640,8 +2640,9 @@ const starPresets = () => (isReal() && Array.isArray(S.starPresets) && S.starPre
 const starDayName = () => E.DOWS[Number.isInteger(S.settings.allowanceDow) ? S.settings.allowanceDow : 0];
 function starDots(w) {
   const max = Number.isInteger(w.max) && w.max > 0 ? w.max : E.STARS_PAID_PER_WEEK;
-  const dots = Array.from({ length: max }, (_, i) => `<i class="sd${i < w.counting ? ' on' : ''}">★</i>`).join('');
-  return `<span class="star-dots" aria-label="${w.counting} of ${max} paid stars this week">${dots}</span>${w.bonus ? `<span class="star-bonus">+${w.bonus} bonus</span>` : ''}`;
+  const showSlots = Math.min(max, 5), filled = Math.min(w.count, showSlots), moreN = Math.max(0, w.count - showSlots);
+  const dots = Array.from({ length: showSlots }, (_, i) => `<i class="sd${i < filled ? ' on' : ''}">★</i>`).join('');
+  return `<span class="star-dots" aria-label="${w.counting} of ${max} paid stars this week">${dots}</span>${moreN ? `<span class="star-bonus">+${moreN}</span>` : ''}`;
 }
 /** Plain-language star rule: paid stars a week, amount each, weekly max, and that extras still show but aren't paid. */
 function starRuleText(cap = E.starPaidCap(S), unit = E.starUnitCents(S)) {
@@ -2652,11 +2653,11 @@ const kioskStarCap = b => Number.isInteger(b && b.starWeekCap) && b.starWeekCap 
 /** Kiosk: each kid's stars this week, drawn as stars, above the Tasks to earn heading. Hidden when the family turns off Show stars on kiosk. */
 function kioskStarsStrip(b) {
   if (!b || b.kioskShowStars === false || !(b.kids || []).length) return '';
-  const cap = kioskStarCap(b);
+  const cap = kioskStarCap(b), showSlots = Math.min(cap, 5);
   const rows = b.kids.map(k => {
-    const n = kioskStars(k), paid = Math.min(n, cap), extra = Math.max(0, n - cap);
-    const slots = Array.from({ length: cap }, (_, i) => '<i class="ks' + (i < paid ? ' on' : '') + '" aria-hidden="true">★</i>').join('');
-    const more = extra > 0 ? '<span class="ks-extra" aria-hidden="true">' + (extra <= 3 ? Array.from({ length: extra }, () => '<i class="ks on extra">★</i>').join('') : '<i class="ks on extra">★</i>') + '<b>+' + extra + '</b></span>' : '';
+    const n = kioskStars(k), filled = Math.min(n, showSlots), moreN = Math.max(0, n - showSlots), extra = Math.max(0, n - cap);
+    const slots = Array.from({ length: showSlots }, (_, i) => '<i class="ks' + (i < filled ? ' on' : '') + '" aria-hidden="true">★</i>').join('');
+    const more = moreN > 0 ? '<span class="ks-extra" aria-hidden="true"><b>+' + moreN + '</b></span>' : '';
     return '<li class="ks-kid" style="--c:' + (k.color || '#c9a227') + '">' + avatar(k) + '<b class="ks-name">' + esc(k.name) + '</b><span class="ks-stars" role="img" aria-label="' + esc(k.name) + ': ' + starWord(n) + ' this week' + (extra ? ', ' + extra + ' more than the ' + cap + ' paid' : '') + '">' + slots + more + '</span><span class="ks-n">' + starWord(n) + '</span></li>';
   }).join('');
   // Give a star sits right next to the stars (still parent picker + PIN, one-shot). When stars are hidden it stays in the footer.
