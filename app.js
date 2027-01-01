@@ -2041,7 +2041,7 @@ function youCard() {
 function statementEmailCard() {
   return `<section class="card" data-tour="stmt-emails"><div class="card-h"><b>📧 Monthly statements</b></div>
     <label class="switch"><input type="checkbox" data-act="toggleStatementEmails" ${S.settings.statementEmailsOn !== false ? 'checked' : ''}><span class="knob"></span><span class="sw-l">Email monthly statements</span></label>
-    <p class="muted">Sends each kid’s visual summary to all parents on the 1st of the month at 8:00 AM PT, after interest posts.</p>
+    <p class="muted">Sends each kid’s visual summary to all parents on the 1st of the month at 12:00 PM PT, after interest posts.</p>
     <button type="button" class="btn wide" data-act="sendStatementPreview">📧 Send preview to me</button></section>`;
 }
 function realSettings() {
