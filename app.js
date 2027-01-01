@@ -2038,6 +2038,12 @@ function youCard() {
   }
   return `<section class="card" data-tour="profile"><div class="card-h"><b>You</b></div>${parentEmojiPicker(meP.emoji || '🙂', true)}<p class="fine">This picture shows up on the family picker and at the top of the parent home.</p></section>`;
 }
+function statementEmailCard() {
+  return `<section class="card" data-tour="stmt-emails"><div class="card-h"><b>📧 Monthly statements</b></div>
+    <label class="switch"><input type="checkbox" data-act="toggleStatementEmails" ${S.settings.statementEmailsOn !== false ? 'checked' : ''}><span class="knob"></span><span class="sw-l">Email monthly statements</span></label>
+    <p class="muted">Sends each kid’s visual summary to all parents on the 1st of the month at 8:00 AM PT, after interest posts.</p>
+    <button type="button" class="btn wide" data-act="sendStatementPreview">📧 Send preview to me</button></section>`;
+}
 function realSettings() {
   if (!ui.identities && !ui.identLoading) { ui.identLoading = true; loadIdentities().finally(() => { ui.identLoading = false; }); }
   const kids = kidList().map(k => `<li class="kid-row">${avatar(k)}<b>${esc(k.name)}</b><button class="link" data-act="editKidSheet" data-k="${esc(k.id)}">Edit</button></li>`).join('');
@@ -2048,10 +2054,6 @@ function realSettings() {
   <section class="card" data-tour="grownups"><div class="card-h"><b>Parents</b><button class="pill" data-act="inviteSheet">+ Invite</button></div>
     <ul class="kid-list">${parents}</ul><p class="fine">Parents sign in with Google. Invite your spouse so they can sign in too.</p></section>
   ${signInMethodsCard()}
-  <section class="card" data-tour="stmt-emails"><div class="card-h"><b>📧 Monthly statements</b></div>
-    <label class="switch"><input type="checkbox" data-act="toggleStatementEmails" ${S.settings.statementEmailsOn !== false ? 'checked' : ''}><span class="knob"></span><span class="sw-l">Email monthly statements</span></label>
-    <p class="muted">Sends each kid’s visual summary to all parents on the 1st of the month at 8:00 AM PT, after interest posts.</p>
-    <button type="button" class="btn wide" data-act="sendStatementPreview">📧 Send preview to me</button></section>
   <section class="card"><h3>⏰ Automatic money</h3><p class="muted">The bank pays allowance on ${E.DOWS[S.settings.allowanceDow]}s at ${S.settings.allowanceHour || 8}:00 and interest on the 1st, by itself. Safe to check anytime:</p><button class="btn wide" data-act="jobsDry">🧪 Check what's due (dry run)</button></section>`;
 }
 const themeBlockCard = () => `<section class="card">${themeBlock()}</section>`;
@@ -2301,7 +2303,7 @@ function pSettings() {
   <div class="rc-grid" data-tour="rules">${rulesCards()}</div></div>
   ${places}
   <h2 class="h2">Family &amp; devices</h2>
-  <div class="set-stack">${youCard()}${devices}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>
+  <div class="set-stack">${youCard()}${devices}${statementEmailCard()}${isReal() ? realSettings() : ''}${deviceSettingsCard()}</div>
   <h2 class="h2">Look &amp; help</h2>
   <div class="set-stack">${themeBlockCard()}${tourCard()}
   <details class="card how-rules"><summary><b>How the rules work</b></summary><ul class="rules"><li>Interest posts on the <b>1st of each month</b>, on each bucket's balance at that moment, rounded to the nearest cent.</li><li>Save and Spend rates are a percent <b>a year</b>; the bank pays one twelfth of it each month. Super interest is the exception: a percent <b>a month</b>.</li><li>Spend: <b>${fmtPct(s.spendAprBps)} a year</b>. $20 earns about ${cNice(spendMo(2000, s.spendAprBps))} this month.</li><li>Save: ${moRate(s.saveTeaserBps)} (super interest) until a kid's lifetime Save interest reaches ${fmt(s.teaserCapCents)}; then <b>${yr(s.saveAfterBps)} a year</b>. $20 earns about ${cNice(saveMo(2000, s.saveAfterBps))} this month at the regular rate. The month that crosses the line is still paid at the super rate.</li><li>Save → Spend takes ${s.coolingDays} days; the kid confirms or cancels. Spend → Save is instant. Spend or Save → Give is instant after a confirm, and kids can also give straight from Spend or Save with no 14-day wait; Give earns no interest.</li><li>Taking cash out of Spend is a withdrawal: the money leaves Spend right away and a parent hands over the cash. Save and lockups are not touched.</li>${E.giftsOn(S) ? '<li>Gift envelopes are locked, earn no interest, and are hidden from the sister the gift is for.</li>' : ''}<li>Charity match applies only to money the kid moved into Give from Spend or Save, not to family money you already put in Give. Match comes from you, not the kid's balance.</li><li>Changing a rate affects future interest and future matches only.</li></ul></details>
