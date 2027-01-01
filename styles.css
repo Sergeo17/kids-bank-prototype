@@ -1046,3 +1046,76 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .ks-extra b{font-size:.9rem;color:var(--muted)}
 .ks-kid .ks-n{font-weight:700;color:var(--muted);font-size:.85rem}
 @media (max-width:520px){.ks-stars .ks{font-size:1.2rem}.ks-kid .ks-name{font-size:.95rem}.kiosk-stars{padding:8px 10px}}
+
+/* v18 visual monthly statement (v3) */
+.sv3-bar-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;margin-bottom:12px}
+.sv3-pick-wrap{flex:1;min-width:150px;max-width:240px}
+.sv3-pick{width:100%;padding:8px 12px;border-radius:999px;border:2px solid var(--line);background:var(--card);color:var(--ink);font:600 .9rem/1.2 inherit;cursor:pointer}
+.sv3-card{max-width:600px;margin:0 auto;background:#fffdf8;color:#1c5e66;border-radius:26px;overflow:hidden;border:2px solid #f6dfc6;box-shadow:0 8px 28px rgba(28,94,102,.08)}
+.sv3-brand{display:flex;align-items:center;justify-content:space-between;background:#1c5e66;color:#fff4e6;padding:11px 20px}
+.sv3-brand-l{display:flex;align-items:center;gap:9px;font-size:1rem}
+.sv3-ck{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;background:#fff4e6;color:#1c5e66;font-weight:800;font-size:.82rem}
+.sv3-brand-m{font-size:.82rem;font-weight:600;color:#cfe3e2}
+.sv3-hero{text-align:center;padding:24px 18px 22px;background:linear-gradient(180deg,#ffd9e8 0%,#ffe9f1 55%,#fff3e4 100%)}
+.sv3-avatar{width:84px;height:84px;line-height:74px;border-radius:50%;background:#fff;border:5px solid #e04f88;font-size:46px;margin:0 auto}
+.sv3-title{margin:10px 0 2px;font-size:2rem;line-height:1.1;font-weight:800;color:#c2336c}
+.sv3-sub,.sv3-partial{margin:0;font-size:.9rem;font-weight:600;color:#a8567a}
+.sv3-partial{display:inline-block;margin-top:4px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.75)}
+.sv3-have{margin-top:10px;font-size:.92rem;font-weight:700;color:#7a5a68}
+.sv3-total{font-size:3.2rem;line-height:1.05;font-weight:800;color:#1c5e66;letter-spacing:-.02em}
+.sv3-pill-wrap{margin-top:8px}
+.sv3-pill{display:inline-block;border-radius:999px;padding:7px 20px;font-size:1.15rem;font-weight:800;color:#fff}
+.sv3-pill.pos{background:#22a35a}.sv3-pill.flat{background:#1c5e66}.sv3-pill.neg{background:#5b9be0}
+.sv3-towers{display:inline-flex;align-items:flex-end;gap:14px;margin-top:20px;padding:14px 20px;background:#fff;border-radius:22px;border:2px solid #f8cfe0}
+.sv3-tw{display:flex;flex-direction:column;align-items:center;min-width:76px}
+.sv3-tw-amt{font-size:1.1rem;font-weight:800;margin-bottom:6px}
+.sv3-tw-amt.muted,.sv3-tw-lbl.muted{color:#5f7d80}
+.sv3-tw-amt.g,.sv3-tw-lbl.g{color:#178a4a}
+.sv3-tw-amt.b,.sv3-tw-lbl.b{color:#2f6fb5}
+.sv3-tw-bar{width:76px;border-radius:14px 14px 6px 6px}
+.sv3-tw-bar.b1{background:#b9cccb}
+.sv3-tw-bar.b2{background:linear-gradient(180deg,#2fbf6c 0%,#1c9a55 100%)}
+.sv3-tw-bar.b2n{background:linear-gradient(180deg,#6ca8e8 0%,#4988cc 100%)}
+.sv3-tw-lbl{font-size:.82rem;font-weight:700;margin-top:6px}
+.sv3-tw-arr{font-size:1.7rem;color:#e04f88;font-weight:800;padding-bottom:36px}
+.sv3-rocket{display:inline-block;margin-bottom:6px;background:#fff1c2;border:2px solid #f2c14e;border-radius:999px;padding:2px 9px;font-size:.8rem;font-weight:800;color:#9a6a00;white-space:nowrap}
+.sv3-body{padding:18px 18px 20px;display:flex;flex-direction:column;gap:16px}
+.sv3-free{display:flex;align-items:center;gap:14px;background:#d9f7e4;border:3px solid #7fd6a3;border-radius:22px;padding:14px 16px}
+.sv3-free-ico{font-size:52px;line-height:1}
+.sv3-free-amt{font-size:2.4rem;line-height:1.05;font-weight:800;color:#178a4a}
+.sv3-free-t{font-size:1.3rem;font-weight:800;color:#1c5e66}
+.sv3-free-sub{font-size:.78rem;font-weight:600;color:#5b8a72}
+.sv3-in{background:#fff7ea;border:2px solid #f6dfc6;border-radius:22px;padding:14px 16px}
+.sv3-in-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:1.3rem;color:#1c5e66}
+.sv3-in-tot{background:#22a35a;color:#fff;border-radius:999px;padding:3px 13px;font-size:1.05rem;font-weight:800}
+.sv3-row{display:flex;align-items:center;gap:10px;padding:7px 0}
+.sv3-ico{font-size:28px;line-height:1;width:36px;text-align:center;flex:none}
+.sv3-row-b{flex:1;min-width:0}
+.sv3-row-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:1.05rem;font-weight:700;color:#1c5e66}
+.sv3-row-top b{color:#178a4a;font-size:1.15rem;white-space:nowrap}
+.sv3-stars{color:#f2b21b;letter-spacing:1px}
+.sv3-star-more{color:#b07d08;font-size:.85rem;font-weight:800}
+.sv3-star-note,.sv3-task-cnt{color:#8a7254;font-size:.78rem;font-weight:600}
+.sv3-bar{height:16px;background:#f1e6d6;border-radius:999px;overflow:hidden;margin-top:5px}
+.sv3-bar span{display:block;height:100%;border-radius:999px}
+.sv3-split-bar{display:flex;height:9px;border-radius:999px;overflow:hidden;margin-top:6px}
+.sv3-sp-save{background:#4cc47e}.sv3-sp-spend{background:#5b9be0}
+.sv3-split-lbl{display:flex;justify-content:space-between;margin-top:3px;font-size:.78rem;font-weight:700}
+.sv3-split-lbl .g{color:#1f7a4a}.sv3-split-lbl .b{color:#2f6fb5}
+.sv3-out-h{text-align:center;font-size:1.3rem;font-weight:800;color:#1c5e66;margin-bottom:10px}
+.sv3-tiles{display:grid;gap:10px}
+.sv3-tiles.two{grid-template-columns:1fr 1fr}
+.sv3-tiles.one{grid-template-columns:1fr;max-width:280px;margin:0 auto}
+.sv3-tile{text-align:center;border-radius:20px;padding:14px 8px}
+.sv3-tile.spent{background:#eaf2fc;border:2px solid #bcd6f2}
+.sv3-tile.given{background:#fff6dc;border:2px solid #f2d98a}
+.sv3-t-ico{font-size:36px;line-height:1.1}
+.sv3-t-lbl{font-size:1rem;font-weight:700;margin-top:2px}
+.sv3-tile.spent .sv3-t-lbl{color:#2f6fb5}.sv3-tile.given .sv3-t-lbl{color:#b07d08}
+.sv3-t-amt{font-size:1.45rem;font-weight:800;color:#1c5e66}
+.sv3-match{display:inline-block;margin-top:5px;background:#e04f88;color:#fff;border-radius:999px;padding:2px 10px;font-size:.78rem;font-weight:800}
+.sv3-math{margin:4px 0 0;text-align:center;font-size:.75rem;color:#9a8f84}
+.sv3-txs{border-top:1px solid #f1e6d6;padding-top:10px}
+.sv3-txs summary{cursor:pointer;font-weight:700;color:#1c5e66;font-size:.9rem}
+.sv3-txs .txs{margin-top:8px}
+@media(max-width:440px){.sv3-total{font-size:2.6rem}.sv3-title{font-size:1.7rem}.sv3-tw-bar{width:64px}.sv3-free-amt{font-size:2rem}}

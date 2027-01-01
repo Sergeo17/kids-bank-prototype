@@ -98,7 +98,7 @@ export const enrichCharity = (c) => {
 };
 export const defaultSettings = () => ({ allowanceCents: 1000, allowanceDow: 0, spendAprBps: 200, saveTeaserBps: 500, saveAfterBps: 100, teaserCapCents: 50000, coolingDays: 14, charityExampleOnly: false, matchBps: 10000, matchCapCents: 0,
   // Money rules a parent can change (today's rules are the defaults). Changes only apply going forward.
-  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, perKidAllowance: false, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 25, starWeekCents: 500, kioskShowStars: true });
+  allowanceHour: 8, teaserOn: true, lockupOn: true, giveFromSaveExempt: true, giveOn: true, choresOn: false, giftsOn: false, kidPhotosOn: true, perKidAllowance: false, kidAllowance: {}, hiddenCharities: [], boardTotals: true, teamBonusOn: true, teamBonusPct: 50, choreDefaultCents: 25, starWeekCents: 500, kioskShowStars: true, statementEmailsOn: true });
 
 export function newState(today) {
   return {
@@ -351,7 +351,7 @@ export function validateSettings(n, kids) {
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     if (!Number.isInteger(n[k]) || n[k] < lo || n[k] > hi) err('Check “' + k + '”: it should be a whole number from ' + lo + ' to ' + hi + '.');
   }
-  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals', 'teamBonusOn', 'choresOn', 'giftsOn', 'kidPhotosOn', 'perKidAllowance', 'kioskShowStars']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
+  for (const k of ['teaserOn', 'lockupOn', 'giveFromSaveExempt', 'giveOn', 'boardTotals', 'teamBonusOn', 'choresOn', 'giftsOn', 'kidPhotosOn', 'perKidAllowance', 'kioskShowStars', 'statementEmailsOn']) if (typeof n[k] !== 'boolean') err('“' + k + '” must be on or off.');
   const ka = n.kidAllowance;
   if (!ka || typeof ka !== 'object' || Array.isArray(ka)) err('Per-kid allowance must be a list.');
   for (const [kid, c] of Object.entries(ka)) {
@@ -453,6 +453,76 @@ export function statement(s, kid, key) {
   res.match = res.donations.reduce((a, d) => a + (d.matchCents || 0), 0);
   res.given = res.donations.reduce((a, d) => a + d.cents + (d.matchCents || 0), 0);
   res.partial = key === monthKey(s.today); res.start = start; res.endDay = Math.min(end - 1, s.today);
+  // Income-by-source & Money Out summary with exact opening + totalIn - totalOut === closing identity.
+  let allowance = 0, allowanceSave = 0, allowanceSpend = 0, allowanceGive = 0;
+  let gifts = 0, starsNet = 0, tasksNet = 0, interest = 0, interestSave = 0, interestSpend = 0;
+  let spentNet = 0, donateNet = 0;
+  const taskItemIds = new Set();
+  let looseTasks = 0;
+  for (const t of res.txs) {
+    if (t.cat === 'transfer' || (t.cat === 'give-in' && t.source === 'kid')) continue;
+    if (t.cat === 'deposit' && t.type === 'allowance') {
+      allowance += t.cents;
+      if (t.bucket === 'save') allowanceSave += t.cents;
+      else if (t.bucket === 'spend') allowanceSpend += t.cents;
+      else if (t.bucket === 'give') allowanceGive += t.cents;
+    } else if (t.type === 'stars') {
+      starsNet += t.cents;
+    } else if (t.type === 'chores' || (t.cat === 'give-in' && t.source === 'chore')) {
+      tasksNet += t.cents;
+      if (t.cents > 0) {
+        if (t.choreItemId != null) taskItemIds.add(String(t.choreItemId));
+        else looseTasks++;
+      }
+    } else if (t.cat === 'interest') {
+      interest += t.cents;
+      if (t.bucket === 'save') interestSave += t.cents;
+      else if (t.bucket === 'spend') interestSpend += t.cents;
+    } else if (t.cat === 'donate' || t.cat === 'donate-return') {
+      donateNet += t.cents;
+    } else if (t.cat === 'spend' || t.cat === 'gift-out' || (t.cat === 'withdraw' && t.type !== 'stars')) {
+      spentNet += t.cents;
+    } else if (t.cents >= 0) {
+      gifts += t.cents;
+    } else {
+      spentNet += t.cents;
+    }
+  }
+  let starsCents = starsNet > 0 ? starsNet : 0;
+  if (starsNet < 0) spentNet += starsNet;
+  let tasksCents = tasksNet > 0 ? tasksNet : 0;
+  if (tasksNet < 0) spentNet += tasksNet;
+  let given = donateNet < 0 ? -donateNet : 0;
+  if (donateNet > 0) gifts += donateNet;
+  let spent = spentNet < 0 ? -spentNet : 0;
+  if (spentNet > 0) gifts += spentNet;
+  const opening = res.total.opening, closing = res.total.closing;
+  let totalIn = allowance + gifts + starsCents + tasksCents + interest;
+  let totalOut = spent + given;
+  const residual = (closing - opening) - (totalIn - totalOut);
+  if (residual > 0) { gifts += residual; totalIn += residual; }
+  else if (residual < 0) { spent += -residual; totalOut += -residual; }
+  const monthStars = (s.stars || []).filter(x => x.kid === kid && !x.undone && x.day >= start && x.day < end);
+  let starsPaid = 0;
+  for (const x of monthStars) {
+    if (x.settled) { if ((x.paidCents || 0) > 0) starsPaid++; }
+    else {
+      const wkLive = liveStars(s, kid, x.weekStart);
+      const idx = wkLive.findIndex(y => y.id === x.id);
+      if (idx >= 0 && idx < starPaidCap(s)) starsPaid++;
+    }
+  }
+  const starsTotal = monthStars.length, starsBonus = Math.max(0, starsTotal - starsPaid);
+  res.summary = {
+    opening, closing, delta: closing - opening,
+    allowance, allowanceSave, allowanceSpend, allowanceGive,
+    gifts,
+    starsCents, starsTotal, starsPaid, starsBonus,
+    tasksCents, tasksCount: taskItemIds.size + looseTasks,
+    interest, interestSave, interestSpend,
+    spent, given, matched: res.match,
+    totalIn, totalOut,
+  };
   return res;
 }
 

@@ -995,30 +995,147 @@ function kidGrow(k) {
   <section class="card"><div class="card-h"><b>🌱 Interest each month</b></div>
     ${(() => { const months = E.interestByMonth(S, k.id), yearInt = months.reduce((a, m) => a + m.cents, 0); return (yearInt ? `<p class="quiet">Interest this year ${fmt(yearInt)}</p>` : '') + interestBars(months); })()}</section>`;
 }
-function kidStmts(k) {
-  if (ui.stmt) return viewStatement(k, ui.stmt);
-  const rows = E.statementMonths(S, k.id).map(key => { const st = E.statement(S, k.id, key); return `<button class="stmt-row" data-act="openStmt" data-key="${key}"><span class="tx-ic">📄</span><div class="tx-m"><b>${E.monthLabel(key)}</b><small>${st.partial ? 'Month so far' : 'Ready to read'} · interest ${fmt(st.total.interest)}</small></div><span class="amt">${fmt(st.total.closing)}</span></button>`; }).join('');
-  return `${parentPeek() ? '' : '<div class="sub-top"><button type="button" class="pill" data-act="kidSettingsBack">‹ Settings</button></div>'}<h2 class="h2">📄 ${parentPeek() ? esc(k.name) + "'s statements" : 'My statements'}</h2><p class="muted">A new one shows up every month. Tap one to read it.</p><div class="stmt-list">${rows}</div>`;
+function fmtStmtShort(cents) {
+  const a = Math.abs(Math.round(cents));
+  return a % 100 === 0 ? '$' + (a / 100) : '$' + (a / 100).toFixed(2);
 }
-function viewStatement(k, key) {
+function kidStmts(k) {
+  const months = E.statementMonths(S, k.id);
+  if (!months.length) {
+    return `${parentPeek() ? '' : '<div class="sub-top"><button type="button" class="pill" data-act="kidSettingsBack">‹ Settings</button></div>'}<h2 class="h2">📄 ${parentPeek() ? esc(k.name) + "'s statements" : 'My statements'}</h2><p class="muted">A visual monthly summary shows up here once money starts moving.</p>`;
+  }
+  const curMonth = E.monthKey(S.today);
+  const defKey = months.find(m => m !== curMonth) || months[0];
+  const key = (ui.stmt && months.includes(ui.stmt)) ? ui.stmt : defKey;
+  return viewStatement(k, key, months);
+}
+function viewStatement(k, key, monthsList) {
+  const months = monthsList || E.statementMonths(S, k.id);
   const st = E.statement(S, k.id, key);
-  const cols = ['spend', 'save', 'give', 'gift', 'total'];
-  const always = new Set(['opening', 'deposits', 'spending', 'interest', 'closing']);
-  const labels = { opening: 'Opening balance', deposits: 'Deposits', spending: 'Spending', interest: '🌱 Interest earned', moved: 'Moved Spend ↔ Save', toGive: 'Moved to Give', sibling: 'Sister payments', giftIn: 'Gift envelopes in', giftOut: 'Gifts spent', donated: '💛 Donations', closing: 'Closing balance' };
-  const show = f => always.has(f) || cols.some(b => st[b][f]);
-  const row = (l, f, cls = '') => show(f) ? `<tr class="${cls}"><th>${l}</th>${cols.map(b => `<td class="${st[b][f] < 0 ? 'neg' : ''}">${f === 'opening' || f === 'closing' ? fmt(st[b][f]) : fmtSigned(st[b][f])}</td>`).join('')}</tr>` : '';
-  const endLbl = st.partial ? 'Today, ' + fmtDayShort(S.today) : fmtDayShort(st.endDay);
-  const giveCall = st.donations.length ? `<div class="interest-callout">💛 You gave <b>${fmt(st.donations.reduce((a, d) => a + d.cents, 0))}</b>${st.match ? ` and ${esc(kidWho())} matched <b>${fmt(st.match)}</b>, so <b>${fmt(st.given)}</b> went to charities` : ''}.</div>` : '';
-  return `<div class="stmt-wrap"><div class="no-print stmt-bar"><button class="back inline" data-act="closeStmt">‹ All statements</button><button class="pill" data-act="print">🖨️ Print</button></div>
-  <article class="stmt-paper"><header><div><b class="brand-s">${BRAND}</b><small>Monthly statement</small></div><div class="r"><b>${E.monthLabel(key)}</b><small>${k.name}</small></div></header>
-  ${st.partial ? `<p class="partial">This month isn't over yet — numbers are through ${endLbl}.</p>` : ''}
-  <div class="stmt-scroll"><table class="stmt"><thead><tr><th></th><th>💸 Spend</th><th>🌱 Save</th><th>💛 Give</th><th>🎁 Gifts</th><th>Total</th></tr></thead><tbody>
-   ${row('Opening balance', 'opening')}${row('Deposits', 'deposits')}${row('Spending', 'spending')}${row('🌱 Interest earned', 'interest', 'hl')}${row('Moved Spend ↔ Save', 'moved')}${row('Moved to Give', 'toGive')}${row('Sister payments', 'sibling')}${row('Gift envelopes in', 'giftIn')}${row('Gifts spent', 'giftOut')}${row('💛 Donations', 'donated')}${row('Closing balance', 'closing', 'tot')}</tbody></table></div>
-  <p class="stmt-all">All together: opened at ${fmt(st.total.opening)}, ended at <b>${fmt(st.total.closing)}</b></p>
-  ${st.total.interest ? `<p class="quiet">Interest this month: ${fmt(st.total.interest)}</p>` : ''}
-  ${giveCall}
-  <h3>What happened</h3><ul class="txs">${st.txs.slice().reverse().map(t => txRow(t, null).replace('</small>', ' · ' + bucketWord(t) + '</small>')).join('') || '<li class="empty">Nothing this month</li>'}</ul>
-  <p class="fine">Pretend money kept in the family ledger. ${E.giftsOn(S) ? "Gift envelopes you hold for a surprise stay off your sister's statement. " : ''}Allowances and interest are posted automatically.</p></article></div>`;
+  const sum = st.summary || { opening: st.total.opening, closing: st.total.closing, delta: st.total.closing - st.total.opening, allowance: 0, allowanceSave: 0, allowanceSpend: 0, gifts: 0, starsCents: 0, starsTotal: 0, starsPaid: 0, starsBonus: 0, tasksCents: 0, tasksCount: 0, interest: st.total.interest, spent: Math.max(0, -st.total.spending), given: Math.max(0, -st.total.donated), matched: st.match || 0, totalIn: Math.max(0, st.total.deposits + st.total.interest), totalOut: Math.max(0, -st.total.spending - st.total.donated) };
+  const [yr, mo] = key.split('-').map(Number);
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const MSHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const mName = MONTHS[mo - 1] || key, mShort = MSHORT[mo - 1] || key, mYear = mName + ' ' + yr;
+  const endDayNum = st.partial ? E.toYMD(st.endDay).d : new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+  const startLbl = mShort + ' 1', endLbl = mShort + ' ' + endDayNum;
+
+  const maxBal = Math.max(sum.opening, sum.closing, 1);
+  const h1 = sum.opening <= 0 ? 8 : Math.max(24, Math.round((sum.opening / maxBal) * 140));
+  const h2 = sum.closing <= 0 ? 8 : Math.max(24, Math.round((sum.closing / maxBal) * 140));
+
+  const deltaPill = sum.delta > 0
+    ? `<span class="sv3-pill pos">🎉 +${fmt(sum.delta)} MORE!</span>`
+    : sum.delta === 0
+      ? `<span class="sv3-pill flat">✨ Steady month!</span>`
+      : `<span class="sv3-pill neg">💸 ${fmt(sum.delta)} this month</span>`;
+
+  const interestCard = sum.interest > 0 ? `
+    <div class="sv3-free">
+      <div class="sv3-free-ico" aria-hidden="true">🌱</div>
+      <div>
+        <div class="sv3-free-amt">+${fmt(sum.interest)}</div>
+        <div class="sv3-free-t">Free money! ✨</div>
+        <div class="sv3-free-sub">Your savings grew all by itself</div>
+      </div>
+    </div>` : '';
+
+  const inRows = [];
+  if (sum.allowance > 0) {
+    const sv = sum.allowanceSave || 0, sp = sum.allowanceSpend || 0;
+    let split = '';
+    if (sv > 0 && sp > 0) {
+      const svPct = Math.max(8, Math.min(92, Math.round((sv / (sv + sp)) * 100)));
+      split = `<div class="sv3-split-bar"><span class="sv3-sp-save" style="width:${svPct}%"></span><span class="sv3-sp-spend" style="width:${100 - svPct}%"></span></div>
+        <div class="sv3-split-lbl"><span class="g">🌱 ${fmtStmtShort(sv)} Save</span><span class="b">💸 ${fmtStmtShort(sp)} Spend</span></div>`;
+    } else if (sv > 0) split = `<div class="sv3-split-lbl"><span class="g">🌱 ${fmtStmtShort(sv)} Save</span></div>`;
+    else if (sp > 0) split = `<div class="sv3-split-lbl"><span class="b">💸 ${fmtStmtShort(sp)} Spend</span></div>`;
+    inRows.push({ icon: '💵', label: 'Allowance', amt: '+' + fmt(sum.allowance), cents: sum.allowance, color: '#f08a3c', extra: split });
+  }
+  if (sum.gifts > 0) inRows.push({ icon: '🎁', label: 'Gifts', amt: '+' + fmt(sum.gifts), cents: sum.gifts, color: '#e04f88' });
+  if (sum.starsCents > 0 || sum.starsTotal > 0) {
+    const shown = Math.min(5, sum.starsTotal);
+    const starsVis = sum.starsTotal > 0
+      ? ` <span class="sv3-stars">${'★'.repeat(shown)}</span>${sum.starsTotal > 5 ? ` <span class="sv3-star-more">+${sum.starsTotal - 5}</span>` : ''}${sum.starsBonus > 0 ? ` <span class="sv3-star-note">(${sum.starsPaid} paid, ${sum.starsBonus} bonus)</span>` : ''}`
+      : '';
+    inRows.push({ icon: '⭐', label: 'Stars' + starsVis, amt: sum.starsCents > 0 ? '+' + fmt(sum.starsCents) : '⭐', cents: sum.starsCents, color: '#f2b21b' });
+  }
+  if (sum.tasksCents > 0) {
+    const cnt = sum.tasksCount > 0 ? ` <span class="sv3-task-cnt">(${sum.tasksCount} done)</span>` : '';
+    inRows.push({ icon: '✅', label: 'Tasks' + cnt, amt: '+' + fmt(sum.tasksCents), cents: sum.tasksCents, color: '#8b6fd6' });
+  }
+  if (sum.interest > 0) inRows.push({ icon: '🌱', label: 'Interest', amt: '+' + fmt(sum.interest), cents: sum.interest, color: '#22a35a' });
+
+  const maxIn = Math.max(...inRows.map(r => r.cents), 1);
+  const moneyInHtml = inRows.length ? `
+    <div class="sv3-in">
+      <div class="sv3-in-h"><b>💰 Money In</b><span class="sv3-in-tot">+${fmt(sum.totalIn)}</span></div>
+      ${inRows.map(r => {
+        const pct = r.cents > 0 ? Math.max(5, Math.min(100, Math.round((r.cents / maxIn) * 100))) : 0;
+        return `<div class="sv3-row"><div class="sv3-ico" aria-hidden="true">${r.icon}</div><div class="sv3-row-b">
+          <div class="sv3-row-top"><span>${r.label}</span><b>${r.amt}</b></div>
+          ${pct > 0 ? `<div class="sv3-bar"><span style="width:${pct}%;background:${r.color}"></span></div>` : ''}
+          ${r.extra || ''}
+        </div></div>`;
+      }).join('')}
+    </div>` : '';
+
+  const spentTile = `<div class="sv3-tile spent"><div class="sv3-t-ico" aria-hidden="true">🛍️</div><div class="sv3-t-lbl">Spent</div><div class="sv3-t-amt">${fmt(sum.spent)}</div></div>`;
+  const givenTile = `<div class="sv3-tile given"><div class="sv3-t-ico" aria-hidden="true">💛</div><div class="sv3-t-lbl">Given</div><div class="sv3-t-amt">${fmt(sum.given)}</div>${sum.matched > 0 ? `<span class="sv3-match">💗 +${fmtStmtShort(sum.matched)} matched!</span>` : ''}</div>`;
+  const moneyOutHtml = (sum.spent > 0 || sum.given > 0) ? `
+    <div class="sv3-out">
+      <div class="sv3-out-h">🛍️ Money Out</div>
+      <div class="sv3-tiles ${sum.spent > 0 && sum.given > 0 ? 'two' : 'one'}">${sum.spent > 0 ? spentTile : ''}${sum.given > 0 ? givenTile : ''}</div>
+    </div>` : '';
+
+  const monthOpts = months.map(m => `<option value="${m}" ${m === key ? 'selected' : ''}>${E.monthLabel(m)}${m === E.monthKey(S.today) ? ' (so far)' : ''}</option>`).join('');
+  const backBtn = parentPeek() ? '' : '<button type="button" class="pill" data-act="kidSettingsBack">‹ Settings</button>';
+  const mathLine = `${startLbl} ${fmt(sum.opening)} + In ${fmt(sum.totalIn)} − Out ${fmt(sum.totalOut)} = ${fmt(sum.closing)}`;
+
+  return `<div class="stmt-wrap">
+    <div class="no-print stmt-bar sv3-bar-top">
+      ${backBtn}
+      <label class="sv3-pick-wrap"><span class="sr-only">Choose month</span><select class="sv3-pick" data-act="pickStmtMonth" aria-label="Choose statement month">${monthOpts}</select></label>
+      <button type="button" class="pill" data-act="print">🖨️ Print</button>
+    </div>
+    <article class="sv3-card">
+      <div class="sv3-brand">
+        <div class="sv3-brand-l"><span class="sv3-ck">CK</span><b>${BRAND}</b></div>
+        <span class="sv3-brand-m">${mYear}</span>
+      </div>
+      <div class="sv3-hero">
+        <div class="sv3-avatar" aria-hidden="true">${esc(k.emoji || '🧒')}</div>
+        <h2 class="sv3-title">${esc(k.name)}'s ${mName}!</h2>
+        ${st.partial ? `<p class="sv3-partial">Month so far (through ${endLbl})</p>` : `<p class="sv3-sub">${mYear}</p>`}
+        <div class="sv3-have">💰 I have</div>
+        <div class="sv3-total">${fmt(sum.closing)}</div>
+        <div class="sv3-pill-wrap">${deltaPill}</div>
+        <div class="sv3-towers">
+          <div class="sv3-tw">
+            <div class="sv3-tw-amt muted">${fmt(sum.opening)}</div>
+            <div class="sv3-tw-bar b1" style="height:${h1}px"></div>
+            <div class="sv3-tw-lbl muted">${startLbl}</div>
+          </div>
+          <div class="sv3-tw-arr" aria-hidden="true">➜</div>
+          <div class="sv3-tw">
+            ${sum.delta > 0 ? `<span class="sv3-rocket">🚀 +${fmt(sum.delta)}</span>` : ''}
+            <div class="sv3-tw-amt ${sum.delta < 0 ? 'b' : 'g'}">${fmt(sum.closing)}</div>
+            <div class="sv3-tw-bar ${sum.delta < 0 ? 'b2n' : 'b2'}" style="height:${h2}px"></div>
+            <div class="sv3-tw-lbl ${sum.delta < 0 ? 'b' : 'g'}">${endLbl}</div>
+          </div>
+        </div>
+      </div>
+      <div class="sv3-body">
+        ${interestCard}
+        ${moneyInHtml}
+        ${moneyOutHtml}
+        <p class="sv3-math">${mathLine}</p>
+        <details class="sv3-txs no-print"><summary>What happened (${st.txs.length})</summary>
+          <ul class="txs">${st.txs.slice().reverse().map(t => txRow(t, null).replace('</small>', ' · ' + bucketWord(t) + '</small>')).join('') || '<li class="empty">Nothing this month</li>'}</ul>
+        </details>
+      </div>
+    </article>
+  </div>`;
 }
 
 // ---------- parent insights (v18): balance over time + totals; server `insights` in real mode, local mirror in demo ----------
@@ -1931,6 +2048,10 @@ function realSettings() {
   <section class="card" data-tour="grownups"><div class="card-h"><b>Parents</b><button class="pill" data-act="inviteSheet">+ Invite</button></div>
     <ul class="kid-list">${parents}</ul><p class="fine">Parents sign in with Google. Invite your spouse so they can sign in too.</p></section>
   ${signInMethodsCard()}
+  <section class="card" data-tour="stmt-emails"><div class="card-h"><b>📧 Monthly statements</b></div>
+    <label class="switch"><input type="checkbox" data-act="toggleStatementEmails" ${S.settings.statementEmailsOn !== false ? 'checked' : ''}><span class="knob"></span><span class="sw-l">Email monthly statements</span></label>
+    <p class="muted">Sends each kid’s visual summary to all parents on the 1st of the month at 8:00 AM PT, after interest posts.</p>
+    <button type="button" class="btn wide" data-act="sendStatementPreview">📧 Send preview to me</button></section>
   <section class="card"><h3>⏰ Automatic money</h3><p class="muted">The bank pays allowance on ${E.DOWS[S.settings.allowanceDow]}s at ${S.settings.allowanceHour || 8}:00 and interest on the 1st, by itself. Safe to check anytime:</p><button class="btn wide" data-act="jobsDry">🧪 Check what's due (dry run)</button></section>`;
 }
 const themeBlockCard = () => `<section class="card">${themeBlock()}</section>`;
@@ -2986,6 +3107,22 @@ const A = {
   async confirmMove(el) { const m = S.moves.find(x => x.id === +el.dataset.m); await act('confirmMove', { id: m.id }); toast('Moved ' + fmt(m.cents) + ' to Spend ✅'); },
   async cancelMove(el) { await act('cancelMove', { id: +el.dataset.m }); toast('Okay — it stays in Save 🌱'); },
   openStmt(el) { ui.stmt = el.dataset.key; scrollTo(0, 0); },
+  pickStmtMonth(el) { ui.stmt = el.value || el.dataset.key; scrollTo(0, 0); },
+  toggleStatementEmails(el) {
+    const on = !!el.checked;
+    return act('updateSettings', { patch: { statementEmailsOn: on } }).then(() => {
+      toast(on ? 'Monthly statement emails turned on.' : 'Monthly statement emails turned off.');
+    });
+  },
+  async sendStatementPreview() {
+    if (!isReal() || !sess) { toast('Sign in to send a preview email.', true); return true; }
+    try {
+      const r = await apiCall('sendStatementPreview', { token: sess.token, args: {} });
+      const res = r.result || {};
+      toast(`Preview sent to ${res.to || 'your email'} (${res.sent || 0} for ${res.month ? E.monthLabel(res.month) : 'last month'})`);
+    } catch (e) { handleErr(e); }
+    return true;
+  },
   closeStmt() { ui.stmt = null; },
   print() { window.print(); return true; },
   async decide(el) { const ok = el.dataset.ok === '1'; const r = S.requests.find(x => x.id === +el.dataset.r); await act('decideRequest', { id: +el.dataset.r, approve: ok, note: ok ? '' : 'Maybe later!' }); toast(ok ? 'Approved — taken from the gift envelope 🎁' : 'Declined (kid sees “Not this time”)'); },
@@ -3538,7 +3675,7 @@ document.addEventListener('click', e => {
   if (r && typeof r.then === 'function') { r.then(skip => { persist(); if (skip !== true) render(); }, err => { handleErr(err); persist(); render(); }); return; }
   persist(); if (r !== true) render();
 });
-document.addEventListener('change', e => { if (e.target.matches && e.target.matches('input[data-gp-file]')) { const file = e.target.files && e.target.files[0]; if (!file) return; const f = document.getElementById('gp-form'); squarePhoto(file).then(ph => { gpPhoto(f, ph); gpPreview(f); }).catch(err => toast(err.message, true)); e.target.value = ''; return; } if (e.target.matches('input[data-act=featureToggle]')) { let r; try { r = A.featureToggle(e.target); } catch (err) { handleErr(err); render(); return; } r.then(() => { persist(); render(); }, err => { handleErr(err); persist(); render(); }); return; } if (e.target.matches('input[data-act=toggleKitchen]')) { A.toggleKitchen(e.target); render(); return; } if (e.target.matches('form[data-form=chore] input[name=assignment]')) { const f = e.target.form, o = e.target.value === 'open'; f.querySelector('.who-assigned').classList.toggle('hide', o); f.querySelector('.who-open').classList.toggle('hide', !o); return; } if (e.target.matches('form[data-form=chore] select[name=kind]')) { const f = e.target.form, k = e.target.value; f.querySelector('.kind-days').classList.toggle('hide', k !== 'days'); f.querySelector('.kind-once').classList.toggle('hide', k !== 'once'); return; } const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]'); if (rf) rf.dispatchEvent(new Event('input', { bubbles: true })); if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
+document.addEventListener('change', e => { if (e.target.matches && e.target.matches('input[data-gp-file]')) { const file = e.target.files && e.target.files[0]; if (!file) return; const f = document.getElementById('gp-form'); squarePhoto(file).then(ph => { gpPhoto(f, ph); gpPreview(f); }).catch(err => toast(err.message, true)); e.target.value = ''; return; } if (e.target.matches('input[data-act=featureToggle]')) { let r; try { r = A.featureToggle(e.target); } catch (err) { handleErr(err); render(); return; } r.then(() => { persist(); render(); }, err => { handleErr(err); persist(); render(); }); return; } if (e.target.matches('input[data-act=toggleKitchen]')) { A.toggleKitchen(e.target); render(); return; } if (e.target.matches('input[data-act=toggleStatementEmails]')) { let r; try { r = A.toggleStatementEmails(e.target); } catch (err) { handleErr(err); render(); return; } r.then(() => { persist(); render(); }, err => { handleErr(err); persist(); render(); }); return; } if (e.target.matches('select[data-act=pickStmtMonth]')) { A.pickStmtMonth(e.target); render(); return; } if (e.target.matches('form[data-form=chore] input[name=assignment]')) { const f = e.target.form, o = e.target.value === 'open'; f.querySelector('.who-assigned').classList.toggle('hide', o); f.querySelector('.who-open').classList.toggle('hide', !o); return; } if (e.target.matches('form[data-form=chore] select[name=kind]')) { const f = e.target.form, k = e.target.value; f.querySelector('.kind-days').classList.toggle('hide', k !== 'days'); f.querySelector('.kind-once').classList.toggle('hide', k !== 'once'); return; } const rf = e.target && e.target.closest && e.target.closest('form[data-form="ruleGroup"]'); if (rf) rf.dispatchEvent(new Event('input', { bubbles: true })); if (e.target.matches('input[data-act=pAction]')) { A.pAction(e.target); render(); } });
 document.addEventListener('input', e => {
   { const t = e.target; if (t && t.name === 'amt' && t.form && t.form.matches('form.chore-form')) payChipsPaint(t.form); }
   { const fe = e.target && e.target.closest && e.target.closest('form[data-form]'); const er = fe && fe.querySelector('.form-err'); if (er && er.textContent) er.textContent = ''; }
