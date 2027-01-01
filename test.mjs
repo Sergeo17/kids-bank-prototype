@@ -476,7 +476,7 @@ console.log('goal waterfall tests passed');
   assert.match(add, /kioskPinSheet\('add'\)/);
   assert.match(app, /kioskParents\(\) \{ kioskPinSheet\('exit'\); return true; \}/, 'Parents asks for a parent PIN');
   assert.match(app, /if \(purpose === 'exit'\) \{[\s\S]*?startParentSession/, 'right PIN opens the parent view');
-  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin|star-cap)/);
+  assert.match(sw, /centsible-v18-(kiosk-safe|task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin|star-cap|goal-delete)/);
   console.log('kiosk safe tests passed');
 }
 
@@ -495,7 +495,7 @@ console.log('goal waterfall tests passed');
   assert.match(hv, /together/); assert.match(hv, /'Waiting'/); assert.match(hv, /'Not yet'/); assert.match(hv, /'Paid ✓'/);
   assert.doesNotMatch(hv, /choreApprove|approveBtns/, 'history has no approval controls');
   assert.match(eng, /it\.doneAt = Date\.now\(\)/); assert.match(eng, /it\.decidedAt = Date\.now\(\)/);
-  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin|star-cap)/);
+  assert.match(sw, /centsible-v18-(task-history|task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin|star-cap|goal-delete)/);
   // engine: timestamps recorded
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 150, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -522,7 +522,7 @@ console.log('goal waterfall tests passed');
   assert.doesNotMatch(kp, /choreApprove|choreNo/, 'kiosk edit panel never approves without a PIN'); assert.match(kp, /kioskApprove[^>]*data-d=[^>]*>Parent: Approve/, 'quiet Parent: Approve (PIN)');
   assert.match(kp, /We both did it/);
   assert.match(eng, /export function reassignChore/);
-  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin|star-cap)/);
+  assert.match(sw, /centsible-v18-(task-edit|kiosk-stay|parent-menu|stars|nav|polish|kbd-pin|star-cap|goal-delete)/);
   // engine
   const s = on(NS(E.fromYMD(2026, 12, 5))); s.settings.choresOn = true; s.chores = []; s.choreItems = [];
   const c = E.createChore(s, { title: 'Do the dishes', cents: 100, assignment: 'open', schedule: { kind: 'anytime' } }, 'Sergio');
@@ -592,7 +592,7 @@ console.log('goal waterfall tests passed');
   const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
-  assert.match(sw, /centsible-v18-(stars|nav|polish|kbd-pin|star-cap)/);
+  assert.match(sw, /centsible-v18-(stars|nav|polish|kbd-pin|star-cap|goal-delete)/);
   const shell = fn('function parentShell(', 'function parentOverview');
   assert.match(shell, /class="who-btn parent-who" data-act="parentMenu"[\s\S]*▾/, 'parent name is a button with a chevron');
   const menu = fn('function parentMenuSheet()', 'function rememberSheet()');
@@ -662,7 +662,7 @@ console.log('goal waterfall tests passed');
   const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
   const fn = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
-  assert.match(sw, /centsible-v18-(nav|polish|kbd-pin|star-cap)/);
+  assert.match(sw, /centsible-v18-(nav|polish|kbd-pin|star-cap|goal-delete)/);
   const menu = fn('function parentMenuSheet()', 'function rememberSheet()');
   assert.match(menu, /data-act="parentOpenKiosk"[\s\S]*<b>Open Family Kiosk<\/b><small>Lock parent view and open the family board\.<\/small>/, 'Open Family Kiosk with subtitle');
   assert.match(menu, /data-act="parentHandKid"[\s\S]*Hand to a kid/, 'Hand to a kid stays');
@@ -698,7 +698,7 @@ console.log('goal waterfall tests passed');
   const fs = await import('node:fs');
   const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /centsible-v18-(kbd-pin|star-cap)/);
+  assert.match(sw, /centsible-v18-(kbd-pin|star-cap|goal-delete)/);
   const h = app.slice(app.lastIndexOf("document.addEventListener('keydown', e => { if (ui.tour)"));
   const body = h.slice(0, h.indexOf('\n});') + 4);
   assert.match(body, /typing\(e\.target\) \|\| typing\(document\.activeElement\)\) return/, 'never hijacks typing in an input/textarea/select');
@@ -714,4 +714,35 @@ console.log('goal waterfall tests passed');
   assert.match(body, /e\.key === 'Escape'[^\n]*closeSheet\(\)/, 'Escape closes the kiosk PIN sheet');
   assert.ok((body.match(/e\.preventDefault\(\)/g) || []).length >= 6, 'keys are preventDefault-ed so a focused keypad button does not double-fire');
   console.log('keyboard PIN tests passed');
+}
+
+{ // v18 goal delete: "Delete this goal" is visible at the top of the edit sheet (kid and parent use the same sheet); confirm + toast say the money stays in Save
+  const fs = await import('node:fs');
+  const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const sw = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
+  assert.match(sw, /centsible-v18-goal-delete/);
+  const start = app.indexOf('function goalSheet(g) {');
+  const gs = app.slice(start, app.indexOf('gpPreview(f);', start));
+  const del = gs.indexOf('data-act="delGoalAsk"'), pics = gs.indexOf('Pick a picture');
+  assert.ok(del > 0 && del < pics, 'Delete this goal sits above the picture picker, so it shows without scrolling');
+  assert.equal((app.match(/data-act="delGoalAsk"/g) || []).length, 1, 'one delete entry in the edit sheet');
+  assert.match(gs, /Delete this goal/); assert.doesNotMatch(app, /Remove this goal/);
+  assert.match(gs, /\$\{editing \? `<div class="gp-del-row">/, 'only when editing an existing goal');
+  assert.match(app, /goalList\(k, \{ manage: true, who: 'parent' \}\)/, "parent's kid page lists goals with edit (and so delete)");
+  assert.match(app, /<b>Delete \$\{esc\(g\.name\)\}\?<\/b>/);
+  assert.match(app, /Your money stays in Save\. Only the goal goes away\./);
+  assert.match(app, />Delete goal<\/button><button class="btn" data-act="closeSheet">Keep it<\/button>/);
+  assert.match(app, /toast\('Goal deleted\. Your money is still in Save\.'\)/);
+  // deleting a goal never moves money: Save balance and history unchanged, the next goal moves up the waterfall
+  const s = E.newState(E.fromYMD(2026, 12, 10));
+  E.deposit(s, { kid: 'amelia', bucket: 'save', type: 'gift', cents: 17344, by: 'Test' });
+  const g1 = E.addGoal(s, { kid: 'amelia', name: 'Switch game', cents: 25000 }), g2 = E.addGoal(s, { kid: 'amelia', name: 'Art kit', cents: 3500 });
+  const before = E.balance(s, 'amelia', 'save'), txs = s.txs.length;
+  E.removeGoal(s, g1.id);
+  assert.equal(E.balance(s, 'amelia', 'save'), before, 'Save balance unchanged by deleting a goal');
+  assert.equal(s.txs.length, txs, 'no ledger entry from deleting a goal');
+  assert.deepEqual(E.goalPlan(s, 'amelia').map(r => [r.goal.name, r.rank, r.funded]), [['Art kit', 1, 3500]]);
+  E.removeGoal(s, g2.id);
+  assert.equal(E.balance(s, 'amelia', 'save'), before); assert.equal(E.goalsFor(s, 'amelia').length, 0);
+  console.log('goal delete tests passed');
 }

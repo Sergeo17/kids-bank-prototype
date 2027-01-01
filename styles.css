@@ -804,7 +804,7 @@ body:has(.shell.kid) .sync-err{display:none!important}
 .goal.wf.moved{animation:gmoved .9s ease-out}
 @keyframes gmoved{0%{box-shadow:0 0 0 3px color-mix(in srgb,var(--pink) 45%,transparent)}100%{box-shadow:0 0 0 0 transparent}}
 @media(prefers-reduced-motion:reduce){.goal.wf.moved{animation:none}}
-.gp-plan{margin:0 0 8px}.gp-prev .g-m b{display:block}.gp-del{display:block;margin:10px auto 0;color:var(--bad);text-align:center}
+.gp-plan{margin:0 0 8px}.gp-prev .g-m b{display:block}.gp-del{display:block;margin:10px auto 0;color:var(--bad);text-align:center}.gp-del-row{display:flex;justify-content:flex-end;margin:-4px 0 6px}.gp-del-row .gp-del{margin:0;font-size:.9rem;padding:6px 2px}
 
 /* goal price field: same dollar input as the rest of the app, no browser spinner */
 .amt-in input::-webkit-inner-spin-button,.amt-in input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.amt-in input{appearance:textfield;-moz-appearance:textfield}
