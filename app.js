@@ -1035,7 +1035,7 @@ function viewStatement(k, key, monthsList) {
       <div class="sv3-free-ico" aria-hidden="true">🌱</div>
       <div>
         <div class="sv3-free-amt">+${fmt(sum.interest)}</div>
-        <div class="sv3-free-t">Free money! ✨</div>
+        <div class="sv3-free-t">Interest earned! ✨</div>
         <div class="sv3-free-sub">Your savings grew all by itself</div>
       </div>
     </div>` : '';
